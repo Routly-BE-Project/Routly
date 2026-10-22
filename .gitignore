@@ -45,3 +45,6 @@ scripts/transit-probe.json
 # Supabase CLI local state
 supabase/.temp/
 /modules/*/android/build/
+
+# Copyright filing PDF (generated locally)
+Routly_Source_Code_v1.0.pdf

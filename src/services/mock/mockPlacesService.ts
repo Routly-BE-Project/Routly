@@ -1,4 +1,4 @@
-import type { PlacesService } from '../types';
+import type { PlaceInfoService, PlacesService } from '../types';
 
 import { mockData } from './mockData';
 
@@ -18,6 +18,20 @@ export function createMockPlacesService(): PlacesService {
     },
     async reverseGeocode() {
       return { name: 'Pinned location', placeId: null };
+    },
+  };
+}
+
+/** Offline stand-in for "About this place": name and area only, no photos. */
+export function createMockPlaceInfoService(): PlaceInfoService {
+  return {
+    async info(placeId) {
+      const place = mockData.places.find((p) => p.id === placeId);
+      if (!place) throw new Error('Place not found.');
+      return { id: place.id, name: place.name, address: place.area, photos: [] };
+    },
+    async photoUrl() {
+      throw new Error('No photos offline.');
     },
   };
 }

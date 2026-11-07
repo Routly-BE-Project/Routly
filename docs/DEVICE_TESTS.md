@@ -59,3 +59,42 @@ Tap the mic and say the phrase.
 - [ ] Place details slow (same throttle, tap a chip) → within ~5 s "Couldn't load that place." + **Open Routly**; Open Routly unlocks and opens Home with that place name in AI Mode.
 - [ ] Routes slow (throttle after picking a place) → within ~12 s "Routes are taking too long." + **Open Routly**; no routes appear afterwards in the overlay. Open Routly unlocks and opens Routes for that destination, recalculating.
 - [ ] Close the overlay (swipe down) while it is loading → it closes at once; reopening starts clean.
+
+---
+
+## Phase 2 — About this place
+
+### Entry points
+
+- [ ] Home → type "Vaishali" in To → each suggestion row has an ⓘ button on the right; tapping the row (not ⓘ) still picks the place as before.
+- [ ] Tap ⓘ on a suggestion → the keyboard closes and the "About this place" sheet slides up for that place.
+- [ ] Pick a destination → on Routes, "ⓘ About <name>" shows under the search card → tap → sheet for that place.
+- [ ] In-app AI Mode: "sabse sasta Swargate" → Routes opens → "About Swargate" link → sheet.
+- [ ] On Routes, tap a route card to expand it → "About <destination>" above **Start** → sheet.
+- [ ] Destination set from a dropped pin / saved place with no Google id → no About link (nothing broken).
+- [ ] Close mode, **locked**: ask for "Swargate" → results header shows **About** next to **Change** → tap → unlock prompt; **no sheet appears on the lock screen**.
+- [ ] After unlocking → Routly opens on Routes and the sheet opens for Swargate.
+- [ ] Cancel the unlock prompt → stays on the overlay, no sheet.
+- [ ] Close mode, unlocked: **About** → no unlock prompt, the overlay closes, Routes + sheet open.
+
+### Sheet content
+
+- [ ] Shows the name, address, rating with count ("4.1 ★ (12,345)"), "Open now / Closed now · <today's hours>", phone, website.
+- [ ] Tap the hours line ("All week") → all 7 days appear; tap again ("Less") → they hide.
+- [ ] Tap the phone number → the dialer opens with the number filled in.
+- [ ] Tap the website → the browser opens the site.
+- [ ] Up to 2 photos appear a moment **after** the sheet has slid in (grey boxes first); each has "Photo: <author>" underneath; tapping the author opens their Google Maps profile.
+- [ ] "Google Maps" attribution text is visible at the bottom of the sheet.
+- [ ] A place with no phone / website / hours (e.g. a bus stop or road) → those rows are simply absent; no "N/A" or blank labels.
+- [ ] **Open in Google Maps** → the Google Maps app opens on that exact place.
+- [ ] Uninstall/disable Google Maps, tap **Open in Google Maps** → opens in the browser or another maps app (geo: pin with the name).
+- [ ] **Search on Google** → browser Google search for "<name> <address>".
+- [ ] Close by ✕, by tapping the dimmed area, and by the Back button → each closes the sheet.
+
+### Loading, errors, cost
+
+- [ ] On a slow network → a grey skeleton shows while details load.
+- [ ] Airplane mode, open a sheet for a new place → "You're offline. Connect to the internet…" + **Retry**; turn airplane mode off, tap **Retry** → details load.
+- [ ] Open the same place's sheet twice in one session → the second open is instant (no skeleton).
+- [ ] Kill and restart the app, open the same place → it loads again (skeleton briefly): nothing was kept between sessions.
+- [ ] Scroll a long suggestion list without opening any sheet → no Place Details calls (check Google Cloud console → Places API metrics, or the dev log).

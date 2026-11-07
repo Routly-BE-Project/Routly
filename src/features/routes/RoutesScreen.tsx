@@ -24,6 +24,8 @@ import { modeFilterLabel } from '../trip/modeFilter';
 import { markRendered } from '../trip/perfTiming';
 import { requestBusEtas, useDurationRanges } from '../trip/busEtaStore';
 import { logBusEtas, logChoice, startTrip } from '../trip/tripLog';
+import { AboutPlaceLink } from '../placeInfo/AboutPlaceLink';
+import { canShowPlaceInfo, openPlaceInfo } from '../placeInfo/placeInfoStore';
 import { shownRoutes, useTripStore } from '../trip/tripStore';
 
 import { useVehicleEditorRequest } from '../vehicles/MyVehicles';
@@ -189,6 +191,21 @@ export function RoutesScreen() {
     <SheetScrollView gap={16}>
       <DirectionsCard toInputRef={toInputRef} onError={showToast} />
 
+      {/* Search pick or AI Mode result: what the destination is. */}
+      {to && canShowPlaceInfo(to.id) && (
+        <AboutPlaceLink
+          name={to.name}
+          onPress={() =>
+            openPlaceInfo({
+              placeId: to.id,
+              name: to.name,
+              address: to.area,
+              location: to.location,
+            })
+          }
+        />
+      )}
+
       {!to && <Notice text="Search for a destination to see ways to get there." />}
 
       {to && state.status !== 'error' && (
@@ -276,6 +293,17 @@ export function RoutesScreen() {
                             route={{ ...route, legs: selectedLegs }}
                             originLabel={fromLabel}
                             destinationName={to.name}
+                            onAboutDestination={
+                              canShowPlaceInfo(to.id)
+                                ? () =>
+                                    openPlaceInfo({
+                                      placeId: to.id,
+                                      name: to.name,
+                                      address: to.area,
+                                      location: to.location,
+                                    })
+                                : undefined
+                            }
                             walk={ready.walk}
                             onBook={(action) => logChoice(ready.requestId, route, priority, action)}
                             onStart={() => void onStart(route)}

@@ -7,6 +7,7 @@ import {
   isLocked,
   leaveAssist,
 } from '../../../modules/routly-assist';
+import { openPlaceInfo, type PlaceInfoTarget } from '../placeInfo/placeInfoStore';
 import { useTripStore } from '../trip/tripStore';
 
 /** Back to whatever was behind the overlay; the app itself opens on Home (or sign-in) next time. */
@@ -21,7 +22,9 @@ export type OpenTarget =
   /** Home with AI Mode prefilled (saved place, no match, details timeout). */
   | { kind: 'aiMode'; text: string }
   /** Routes for the trip close mode already planned, computed again (routes timeout). */
-  | { kind: 'retryRoutes' };
+  | { kind: 'retryRoutes' }
+  /** "About this place" for a close-mode result, opened in the app (never on the lock screen). */
+  | { kind: 'placeInfo'; place: PlaceInfoTarget };
 
 /**
  * "Open Routly": unlock first (stays put if cancelled), then the app at `target`, else
@@ -36,6 +39,10 @@ export async function openApp(target?: OpenTarget) {
   } else if (target?.kind === 'retryRoutes') {
     useTripStore.getState().retry();
     router.replace('/routes');
+  } else if (target?.kind === 'placeInfo') {
+    // Only now, unlocked and out of the overlay: the sheet lives in the app's map shell.
+    router.replace('/routes');
+    openPlaceInfo(target.place);
   } else {
     router.replace('/');
   }

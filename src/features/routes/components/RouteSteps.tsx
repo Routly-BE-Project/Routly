@@ -14,6 +14,7 @@ import { simulationAvailable, useSimulateToggle } from '../../navigation/navigat
 import { book, type BookingKind } from '../../trip/booking';
 
 import { BusEtaInfo, BusLegMinutes } from './BusEtaInfo';
+import { AboutPlaceLink } from '../../placeInfo/AboutPlaceLink';
 
 interface RouteStepsProps {
   route: Route;
@@ -25,6 +26,8 @@ interface RouteStepsProps {
   /** Before redirecting: 'ticket' (bus / metro) or 'book' (auto / cab). */
   onBook: (action: 'ticket' | 'book') => void;
   onStart: () => void;
+  /** "About this place" for the destination (absent when it can't be looked up). */
+  onAboutDestination?: () => void;
 }
 
 /** What a leg can be booked / ticketed with (own car and bike: nothing). */
@@ -65,6 +68,7 @@ export function RouteSteps({
   walk,
   onBook,
   onStart,
+  onAboutDestination,
 }: RouteStepsProps) {
   const isWalkOnly = route.legs.every((l) => l.mode === 'walk');
   const simulate = useSimulateToggle((s) => s.on);
@@ -182,6 +186,8 @@ export function RouteSteps({
           />
         </View>
       )}
+
+      {onAboutDestination && <AboutPlaceLink name={destinationName} onPress={onAboutDestination} />}
 
       <PrimaryButton
         label={simulate ? 'Start simulation' : 'Start'}

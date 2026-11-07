@@ -448,6 +448,48 @@ export interface PlacesService {
   reverseGeocode(at: LatLng, opts?: { signal?: AbortSignal }): Promise<ReverseGeocodeResult>;
 }
 
+/** One photo's author, to be shown (and linked) with the photo. */
+export interface PhotoAuthor {
+  displayName: string;
+  uri?: string;
+}
+
+/** A Places photo reference; its image URL is fetched separately (Place Photos). */
+export interface PlacePhotoRef {
+  /** "places/<id>/photos/<ref>" */
+  name: string;
+  authors: PhotoAuthor[];
+}
+
+/** "About this place": Place Details fields. Absent fields stay undefined (rows hidden). */
+export interface PlaceInfo {
+  id: string;
+  name?: string;
+  address?: string;
+  rating?: number;
+  userRatingCount?: number;
+  hours?: {
+    openNow?: boolean;
+    /** Monday first: "Monday: 9:00 AM – 9:00 PM". */
+    weekdayDescriptions: string[];
+  };
+  phone?: string;
+  website?: string;
+  /** At most 2. */
+  photos: PlacePhotoRef[];
+  googleMapsUri?: string;
+}
+
+/**
+ * Place Details for the "About this place" sheet. Fetched only when the sheet opens and
+ * cached in memory for the app session (Google Maps Platform terms: nothing persisted).
+ */
+export interface PlaceInfoService {
+  info(placeId: string, opts?: { signal?: AbortSignal }): Promise<PlaceInfo>;
+  /** A short-lived image URL for a photo (Place Photos, ~800 px wide). */
+  photoUrl(photo: PlacePhotoRef, opts?: { signal?: AbortSignal }): Promise<string>;
+}
+
 export interface ReverseGeocodeResult {
   /** Building / street + neighbourhood; falls back to the neighbourhood, then "Pinned location". */
   name: string;

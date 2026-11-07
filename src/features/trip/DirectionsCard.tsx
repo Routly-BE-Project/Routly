@@ -18,6 +18,7 @@ import type { Place, PlaceSuggestion } from '@/services';
 import { colors, fonts, radius, shadows } from '@/theme/routly';
 
 import { useMapStore } from '../map/mapStore';
+import { canShowPlaceInfo, openPlaceInfo } from '../placeInfo/placeInfoStore';
 import { placeIcon } from '../places/placeIcon';
 import { isSet, useSavedPlaces } from '../places/savedPlaces';
 
@@ -188,23 +189,37 @@ export function DirectionsCard({ toInputRef, onPicked, onError }: DirectionsCard
       {showList && (
         <View style={styles.suggestions} accessibilityRole="list">
           {suggestions.map((s) => (
-            <PressableBox
-              key={s.placeId}
-              onPress={() => pick(active, s)}
-              accessibilityRole="button"
-              accessibilityLabel={[s.primary, s.secondary].filter(Boolean).join(', ')}
-              style={styles.suggestion}
-              pressedStyle={styles.pressed}
-            >
-              <RText variant="body" numberOfLines={1}>
-                {s.primary}
-              </RText>
-              {!!s.secondary && (
-                <RText variant="caption" numberOfLines={1}>
-                  {s.secondary}
+            <View key={s.placeId} style={styles.suggestionRow}>
+              <PressableBox
+                onPress={() => pick(active, s)}
+                accessibilityRole="button"
+                accessibilityLabel={[s.primary, s.secondary].filter(Boolean).join(', ')}
+                style={[styles.suggestion, styles.suggestionMain]}
+                pressedStyle={styles.pressed}
+              >
+                <RText variant="body" numberOfLines={1}>
+                  {s.primary}
                 </RText>
+                {!!s.secondary && (
+                  <RText variant="caption" numberOfLines={1}>
+                    {s.secondary}
+                  </RText>
+                )}
+              </PressableBox>
+              {canShowPlaceInfo(s.placeId) && (
+                <PressableBox
+                  onPress={() =>
+                    openPlaceInfo({ placeId: s.placeId, name: s.primary, address: s.secondary })
+                  }
+                  accessibilityRole="button"
+                  accessibilityLabel={`About this place: ${s.primary}`}
+                  style={styles.suggestionInfo}
+                  pressedStyle={styles.pressed}
+                >
+                  <Icon name="info" size={20} color={colors.textSecondary} />
+                </PressableBox>
               )}
-            </PressableBox>
+            </View>
           ))}
           {loading && suggestions.length === 0 && (
             <View style={styles.suggestion}>
@@ -254,6 +269,14 @@ const styles = StyleSheet.create({
     borderColor: colors.border,
     overflow: 'hidden',
   },
+  suggestionRow: {
+    flexDirection: 'row',
+    alignItems: 'stretch',
+    borderBottomWidth: 1,
+    borderBottomColor: colors.divider,
+  },
+  suggestionMain: { flex: 1, borderBottomWidth: 0 },
+  suggestionInfo: { width: 48, alignItems: 'center', justifyContent: 'center' },
   suggestion: {
     minHeight: 48,
     justifyContent: 'center',

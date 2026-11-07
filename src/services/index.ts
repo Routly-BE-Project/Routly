@@ -4,11 +4,12 @@ import { createBusEtaService, type BusEtaService } from './busEta';
 import { hasGoogleMapsKey } from './config';
 import { fetchBusTrafficRatio } from './google/googleBusTraffic';
 import { createGoogleDirectionsService } from './google/googleDirectionsService';
+import { createGooglePlaceInfoService } from './google/googlePlaceInfoService';
 import { createGooglePlacesService } from './google/googlePlacesService';
 import { createGoogleRoutingService } from './google/googleRoutingService';
 import { createLocationService } from './locationService';
 import { createMockDirectionsService } from './mock/mockDirectionsService';
-import { createMockPlacesService } from './mock/mockPlacesService';
+import { createMockPlaceInfoService, createMockPlacesService } from './mock/mockPlacesService';
 import { createMockSafetyService } from './mock/mockSafetyService';
 import { createMockAiService } from './mock/mockAiService';
 import { createMockHistoryService } from './mock/mockHistoryService';
@@ -27,6 +28,7 @@ import type {
   DirectionsService,
   HistoryService,
   LocationService,
+  PlaceInfoService,
   PlacesService,
   PreferencesService,
   ResearchConsentService,
@@ -83,6 +85,10 @@ export const safetyService: SafetyService = createMockSafetyService();
 export const placesService: PlacesService = hasGoogleMapsKey
   ? createGooglePlacesService()
   : createMockPlacesService();
+/** "About this place": Place Details + Photos, cached in memory for the app session only. */
+export const placeInfoService: PlaceInfoService = hasGoogleMapsKey
+  ? createGooglePlaceInfoService()
+  : createMockPlaceInfoService();
 export const directionsService: DirectionsService = hasGoogleMapsKey
   ? createGoogleDirectionsService(safetyService)
   : createMockDirectionsService();

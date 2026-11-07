@@ -28,6 +28,8 @@ import {
   showToast,
   useShellStore,
 } from './shellStore';
+import { PlaceInfoSheet } from '../placeInfo/PlaceInfoSheet';
+
 import { tabFromPath, tabInfo, type TabName } from './tabs';
 import { Toast } from './Toast';
 import { TopBar } from './TopBar';
@@ -192,6 +194,8 @@ export function MapShell({ children }: { children: ReactNode }) {
       <TopBar config={topBar} />
       <FloatingNavBar active={tab} onSelect={selectTab} />
       <Toast />
+      {/* "About this place" (Place Details), over every tab. */}
+      <PlaceInfoSheet />
     </GestureHandlerRootView>
   );
 }

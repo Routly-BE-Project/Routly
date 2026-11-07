@@ -23,6 +23,7 @@ import { dismissKeyguard, isLocked, leaveAssist } from '../../../modules/routly-
 import { aiModeBlocker, futureDate, parseAiText, parseKeywords } from '../home/aiMode';
 import { useVoiceInput } from '../home/useVoiceInput';
 import { useMapStore } from '../map/mapStore';
+import { canShowPlaceInfo, type PlaceInfoTarget } from '../placeInfo/placeInfoStore';
 import { requestBusEtas, useDurationRanges } from '../trip/busEtaStore';
 import { shownRoutes, useTripStore } from '../trip/tripStore';
 import { usePlaceAutocomplete } from '../trip/usePlaceAutocomplete';
@@ -114,6 +115,8 @@ export function CloseModeSearch() {
   const planning = useRef<AbortController | null>(null);
   /** The picked place's details are loading (old routes must not show meanwhile). */
   const [loadingPlace, setLoadingPlace] = useState(false);
+  /** The picked place, for "About this place" (opened in the app after unlocking). */
+  const [picked, setPicked] = useState<PlaceInfoTarget | null>(null);
   /** Routes took over 12 s: a late result is not shown. */
   const [routesTimedOut, setRoutesTimedOut] = useState(false);
   const sessionToken = useTripStore((s) => s.sessionToken);
@@ -158,6 +161,11 @@ export function CloseModeSearch() {
     Keyboard.dismiss();
     reset();
     setDestination(suggestion.primary);
+    setPicked({
+      placeId: suggestion.placeId,
+      name: suggestion.primary,
+      address: suggestion.secondary,
+    });
     setLoadingPlace(true);
     try {
       // Details within 5 s (coordinates), else Open Routly with the name in AI Mode.
@@ -172,6 +180,7 @@ export function CloseModeSearch() {
         });
         return;
       }
+      setPicked((p) => (p ? { ...p, location: loaded.place.location } : p));
       const trip = useTripStore.getState();
       if (parsed?.priority) trip.setPriority(parsed.priority);
       // Always from here (never a From place left over in the app).
@@ -409,6 +418,18 @@ export function CloseModeSearch() {
             <RText variant="body" family={fonts.extrabold} numberOfLines={1} style={styles.flex}>
               To {destination}
             </RText>
+            {picked && canShowPlaceInfo(picked.placeId) && (
+              <PressableBox
+                onPress={() => void openApp({ kind: 'placeInfo', place: picked })}
+                accessibilityRole="button"
+                accessibilityLabel={`About this place: ${picked.name ?? destination}. Opens Routly`}
+                hitSlop={8}
+              >
+                <RText variant="body" family={fonts.extrabold} color={colors.primary}>
+                  About
+                </RText>
+              </PressableBox>
+            )}
             <PressableBox
               onPress={() => {
                 setDestination(null);

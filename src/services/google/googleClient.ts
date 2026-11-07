@@ -38,8 +38,8 @@ export class GoogleApiError extends Error {
 interface GoogleRequest {
   method?: 'GET' | 'POST';
   body?: unknown;
-  /** Only these fields are returned (smaller, cheaper responses). */
-  fieldMask: string;
+  /** Only these fields are returned (smaller, cheaper responses). Omit for media endpoints. */
+  fieldMask?: string;
   signal?: AbortSignal;
 }
 
@@ -56,7 +56,7 @@ export async function googleRequest<T>(
   const res = await fetch(url, {
     method,
     signal,
-    headers: { ...headers, 'X-Goog-FieldMask': fieldMask },
+    headers: fieldMask ? { ...headers, 'X-Goog-FieldMask': fieldMask } : headers,
     body: body === undefined ? undefined : JSON.stringify(body),
   });
   const json: unknown = await res.json().catch(() => null);

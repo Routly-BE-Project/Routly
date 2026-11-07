@@ -132,6 +132,8 @@ interface TripState {
     from?: string,
     opts?: { departAt?: Date | null; modeFilter?: ModeFilter | null },
   ) => Promise<PlanResult>;
+  /** An already resolved destination from the current location (close mode's AI Mode). */
+  planTo: (to: Place, opts?: { departAt?: Date | null; modeFilter?: ModeFilter | null }) => void;
 }
 
 /** Only the latest route request wins; older ones are aborted. */
@@ -326,6 +328,18 @@ export const useTripStore = create<TripState>()((set, get) => {
       });
       compute(from, to.place);
       return { ok: true };
+    },
+
+    planTo: (to, opts) => {
+      set({
+        from: CURRENT,
+        to,
+        fromDraft: null,
+        toDraft: null,
+        departAt: opts?.departAt ?? null,
+        modeFilter: opts?.modeFilter ?? null,
+      });
+      compute(CURRENT, to);
     },
   };
 });

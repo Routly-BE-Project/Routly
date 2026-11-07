@@ -1,4 +1,7 @@
+import { getNetworkStateAsync } from 'expo-network';
+
 import { aiService, type AiContext, type AiQuery } from '@/services';
+import { useAuthStore } from '@/store/authStore';
 import { useRoutlyPrefs } from '@/store/routlyPrefsStore';
 
 import { useMapStore } from '../map/mapStore';
@@ -15,19 +18,22 @@ export interface AiClarify {
   base: AiQuery;
 }
 
-function context(): AiContext {
+/** `personal: false` (close mode): saved places aren't sent, so none can be used. */
+function context({ personal }: { personal: boolean }): AiContext {
   const prefs = useRoutlyPrefs.getState().prefs;
   return {
-    savedPlaces: currentSavedPlaces().map((p) => ({
-      label: p.label,
-      name: p.place?.name,
-    })),
+    savedPlaces: personal
+      ? currentSavedPlaces().map((p) => ({
+          label: p.label,
+          name: p.place?.name,
+        }))
+      : [],
     area: useMapStore.getState().area ?? undefined,
     learnFromTrips: prefs?.learnFromTrips ?? true,
   };
 }
 
-const futureDate = (iso?: string) => {
+export const futureDate = (iso?: string) => {
   const t = iso ? Date.parse(iso) : NaN;
   return Number.isFinite(t) && t > Date.now() ? new Date(t) : undefined;
 };
@@ -49,10 +55,32 @@ export async function applyAiQuery(query: AiQuery & { to: string }) {
   });
 }
 
+/**
+ * The one AI Mode parser (in-app and close mode): the `parse-trip` edge function
+ * (claude-haiku-4-5, one system prompt and tool schema), keyword fallback on failure.
+ * The text goes through as typed or transcribed.
+ */
+export async function parseAiText(
+  text: string,
+  { personal = true }: { personal?: boolean } = {},
+): Promise<AiQuery | null> {
+  await useRoutlyPrefs.getState().hydrate();
+  return aiService.parseQuery(text, context({ personal }));
+}
+
+/** Why AI Mode can't run right now (signed out, or no internet); null when it can. */
+export type AiBlocker = 'signedOut' | 'offline';
+
+export async function aiModeBlocker(): Promise<AiBlocker | null> {
+  if (useAuthStore.getState().status !== 'signedIn') return 'signedOut';
+  const net = await getNetworkStateAsync().catch(() => null);
+  if (net && (net.isConnected === false || net.isInternetReachable === false)) return 'offline';
+  return null;
+}
+
 /** Free text → parse → Routes, or a clarify question (null when it planned or failed). */
 export async function runAiQuery(text: string): Promise<AiClarify | null> {
-  await useRoutlyPrefs.getState().hydrate();
-  const query = await aiService.parseQuery(text, context());
+  const query = await parseAiText(text);
   if (!query) {
     showToast('Try “Quickest way to Pune Station”');
     return null;

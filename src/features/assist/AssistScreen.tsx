@@ -31,7 +31,15 @@ import { ModePill } from '@/components/routly/ModePill';
 import { PressableBox } from '@/components/routly/PressableBox';
 import { RText } from '@/components/routly/RText';
 import { routeCost, shortLegLabel } from '@/components/routly/routeFormat';
-import { locationService, placesService, type RankedRoute, type Vehicle } from '@/services';
+import {
+  locationService,
+  placesService,
+  type AiQuery,
+  type PlaceSuggestion,
+  type RankedRoute,
+  type Vehicle,
+} from '@/services';
+import { useAuthStore } from '@/store/authStore';
 import { useRoutlyPrefs } from '@/store/routlyPrefsStore';
 import { colors, fonts, radius } from '@/theme/routly';
 
@@ -43,11 +51,14 @@ import {
   leaveAssist,
   revealAssist,
 } from '../../../modules/routly-assist';
+import { aiModeBlocker, futureDate, parseAiText, type AiBlocker } from '../home/aiMode';
 import { useVoiceInput } from '../home/useVoiceInput';
 import { useMapStore } from '../map/mapStore';
 import { requestBusEtas, useDurationRanges } from '../trip/busEtaStore';
 import { shownRoutes, useTripStore } from '../trip/tripStore';
 import { usePlaceAutocomplete } from '../trip/usePlaceAutocomplete';
+
+import { choosePlace } from './placeChoice';
 
 const NO_VEHICLES: Record<Vehicle, boolean> = { car: false, bike: false, cycle: false };
 const TOP = 3;
@@ -58,18 +69,35 @@ const DISMISS_DY = 90;
 
 const AnimatedRect = Animated.createAnimatedComponent(Rect);
 
+const BLOCKER_TEXT: Record<AiBlocker, string> = {
+  signedOut: 'Sign in to Routly to ask for routes.',
+  offline: 'No internet connection. Routly needs it to find routes.',
+};
+
+/** Tap-to-pick choices: AI Mode's clarify question, or several Places matches. */
+type Choices =
+  | { kind: 'clarify'; question: string; options: string[]; query: AiQuery }
+  | { kind: 'places'; options: PlaceSuggestion[]; query: AiQuery };
+
 /**
  * Close mode overlay (power-button long-press, also over the lock screen): a floating
  * panel over whatever is behind, dimmed. "Where to?" by voice or text, from the current
  * location, then the top 3 ranked routes; picking one unlocks the phone if needed and
- * opens it on Routes. Shows nothing personal: no saved places, history or name (a spoken
- * "home" is searched as a place, not resolved to the saved address).
+ * opens it on Routes. Spoken or submitted text goes through the same AI Mode parser as the
+ * app (parse-trip edge function); typed text also offers live Places suggestions. Shows
+ * nothing personal: no saved places, history or name (saved places aren't sent to the
+ * parser, so a spoken "home" is searched as a place, not resolved to the saved address).
  */
 export function AssistScreen() {
   const insets = useSafeAreaInsets();
   const [query, setQuery] = useState('');
   const [destination, setDestination] = useState<string | null>(null);
   const [message, setMessage] = useState<string | null>(null);
+  const [blocker, setBlocker] = useState<AiBlocker | null>(null);
+  const [choices, setChoices] = useState<Choices | null>(null);
+  /** The AI Mode parse or the place search is running. */
+  const [thinking, setThinking] = useState(false);
+  const signedIn = useAuthStore((s) => s.status === 'signedIn');
   // Translucent overlay only when the native side made the window see-through.
   const [overlay] = useState(isOverlay);
   const sessionToken = useTripStore((s) => s.sessionToken);
@@ -84,14 +112,19 @@ export function AssistScreen() {
     return () => leaveAssist();
   }, []);
 
+  // Signed out or offline: say so up front, with a way into the app.
+  useEffect(() => {
+    void aiModeBlocker().then(setBlocker);
+  }, [signedIn]);
+
   // Origin = where the phone is (the map, which usually tracks it, may not be mounted).
   useEffect(() => {
-    if (useMapStore.getState().userLocation) return;
+    if (!signedIn || useMapStore.getState().userLocation) return;
     locationService
       .currentFix({ timeoutMs: 10_000 })
       .then((fix) => useMapStore.getState().setUserLocation(fix.position))
       .catch(() => setMessage('Couldn’t get your location. Turn on location and try again.'));
-  }, []);
+  }, [signedIn]);
 
   useEffect(() => {
     const sub = BackHandler.addEventListener('hardwareBackPress', () => {
@@ -101,48 +134,102 @@ export function AssistScreen() {
     return () => sub.remove();
   }, []);
 
-  const { suggestions } = usePlaceAutocomplete(query, {
-    enabled: destination === null,
-    sessionToken,
-    near,
-  });
-
-  const plan = async (placeId: string, label: string) => {
-    Keyboard.dismiss();
+  const reset = () => {
     setMessage(null);
-    setDestination(label);
+    setChoices(null);
+  };
+
+  /** A Places match → routes from here, with the parsed priority / time / modes. */
+  const go = async (suggestion: PlaceSuggestion, parsed: AiQuery | null) => {
+    Keyboard.dismiss();
+    reset();
+    setDestination(suggestion.primary);
     try {
-      const place = await useTripStore.getState().resolve(placeId);
+      const trip = useTripStore.getState();
+      const place = await trip.resolve(suggestion.placeId);
+      if (parsed?.priority) trip.setPriority(parsed.priority);
       // Always from here (never a From place left over in the app).
-      useTripStore.setState({ from: { kind: 'current' }, modeFilter: null });
-      useTripStore.getState().pickTo(place);
+      trip.planTo(place, {
+        departAt: futureDate(parsed?.departAt),
+        modeFilter: parsed?.modes ?? null,
+      });
     } catch {
       setDestination(null);
       setMessage('Couldn’t find that place. Try again.');
     }
   };
 
-  /** Spoken (or submitted) text: the best Places match. */
-  const planText = async (text: string) => {
-    const q = text.trim();
-    if (!q) return;
-    setQuery(q);
+  /** The parsed destination → the same biased Places search as the app; ambiguous → chips. */
+  const findPlace = async (searchText: string, parsed: AiQuery) => {
+    const suggestions = await placesService.autocomplete(searchText, {
+      sessionToken,
+      near: near ?? undefined,
+    });
+    const choice = choosePlace(searchText, suggestions);
+    if (choice.kind === 'none') setMessage(`No place found for “${searchText}”.`);
+    else if (choice.kind === 'pick') await go(choice.place, parsed);
+    else setChoices({ kind: 'places', options: choice.options, query: parsed });
+  };
+
+  /** Spoken or submitted text → AI Mode (same parser as the app) → place → routes. */
+  const ask = async (text: string) => {
+    if (!text.trim() || thinking) return;
+    Keyboard.dismiss();
+    reset();
+    setDestination(null);
+    setThinking(true);
     try {
-      const [best] = await placesService.autocomplete(q, {
-        sessionToken,
-        near: near ?? undefined,
-      });
-      if (best) await plan(best.placeId, best.primary);
-      else setMessage(`No place found for “${q}”.`);
+      const blocked = await aiModeBlocker();
+      setBlocker(blocked);
+      if (blocked) return;
+      const parsed = await parseAiText(text, { personal: false });
+      if (!parsed) {
+        setMessage('Didn’t catch a destination. Try “Swargate sabse sasta”.');
+      } else if (parsed.to) {
+        await findPlace(parsed.to, parsed);
+      } else {
+        setChoices({
+          kind: 'clarify',
+          question: parsed.clarify ?? 'Where do you want to go?',
+          options: parsed.clarifyOptions ?? [],
+          query: parsed,
+        });
+      }
     } catch {
-      setMessage('Couldn’t search right now. Check your connection.');
+      const blocked = await aiModeBlocker();
+      setBlocker(blocked);
+      if (!blocked) setMessage('Couldn’t search right now. Try again.');
+    } finally {
+      setThinking(false);
+    }
+  };
+
+  const pickClarify = async (option: string, parsed: AiQuery) => {
+    reset();
+    setThinking(true);
+    try {
+      await findPlace(option, { ...parsed, to: option, clarify: undefined });
+    } catch {
+      setMessage('Couldn’t search right now. Try again.');
+    } finally {
+      setThinking(false);
     }
   };
 
   const voice = useVoiceInput({
     onTranscript: setQuery,
-    onDone: (text) => void planText(text),
+    onDone: (text) => {
+      setQuery(text);
+      void ask(text);
+    },
     onError: setMessage,
+  });
+
+  // Live suggestions only while typing (not for a transcript or a parsed request).
+  const { suggestions } = usePlaceAutocomplete(query, {
+    enabled: destination === null && choices === null && !thinking && !voice.listening && !blocker,
+    sessionToken,
+    near,
   });
 
   const ready = destination !== null && state.status === 'ready' ? state : null;
@@ -204,9 +291,10 @@ export function AssistScreen() {
                   value={query}
                   onChangeText={(t) => {
                     setQuery(t);
+                    setChoices(null);
                     if (destination) setDestination(null);
                   }}
-                  onSubmitEditing={() => void planText(query)}
+                  onSubmitEditing={() => void ask(query)}
                   placeholder="Ask Routly — where to?"
                   placeholderTextColor={colors.textSecondary}
                   returnKeyType="search"
@@ -228,17 +316,67 @@ export function AssistScreen() {
                 </PressableBox>
               </View>
               {voice.listening && <RText variant="caption">Listening…</RText>}
+              {thinking && (
+                <View style={styles.thinking}>
+                  <ActivityIndicator size="small" color={colors.primary} />
+                  <RText variant="caption">Understanding your request…</RText>
+                </View>
+              )}
               {message && (
                 <RText variant="caption" color={colors.danger}>
                   {message}
                 </RText>
               )}
 
+              {blocker && (
+                <View style={styles.blocker}>
+                  <RText variant="body" family={fonts.semibold}>
+                    {BLOCKER_TEXT[blocker]}
+                  </RText>
+                  <PressableBox
+                    onPress={() => void openApp()}
+                    accessibilityRole="button"
+                    style={styles.openApp}
+                    pressedStyle={styles.pressed}
+                  >
+                    <RText variant="body" family={fonts.extrabold} color={colors.textOnPrimary}>
+                      Open Routly
+                    </RText>
+                  </PressableBox>
+                </View>
+              )}
+
+              {choices && (
+                <View style={styles.choices}>
+                  <RText variant="body" family={fonts.extrabold}>
+                    {choices.kind === 'clarify' ? choices.question : 'Which one?'}
+                  </RText>
+                  <View style={styles.chips}>
+                    {choices.kind === 'clarify'
+                      ? choices.options.map((option) => (
+                          <Chip
+                            key={option}
+                            label={option.replace(/, Pune$/i, '')}
+                            onPress={() => void pickClarify(option, choices.query)}
+                          />
+                        ))
+                      : choices.options.map((option) => (
+                          <Chip
+                            key={option.placeId}
+                            label={option.primary}
+                            detail={option.secondary}
+                            onPress={() => void go(option, choices.query)}
+                          />
+                        ))}
+                  </View>
+                </View>
+              )}
+
               {destination === null &&
                 suggestions.slice(0, 4).map((s) => (
                   <PressableBox
                     key={s.placeId}
-                    onPress={() => void plan(s.placeId, s.primary)}
+                    onPress={() => void go(s, null)}
                     accessibilityRole="button"
                     accessibilityLabel={`${s.primary}${s.secondary ? `, ${s.secondary}` : ''}`}
                     style={styles.suggestion}
@@ -270,7 +408,7 @@ export function AssistScreen() {
                       onPress={() => {
                         setDestination(null);
                         setQuery('');
-                        setMessage(null);
+                        reset();
                       }}
                       accessibilityRole="button"
                       hitSlop={8}
@@ -306,11 +444,40 @@ export function AssistScreen() {
   );
 }
 
-/** Back to whatever was behind the overlay; the app itself opens on Home next time. */
+/** Back to whatever was behind the overlay; the app itself opens on Home (or sign-in) next time. */
 function closeOverlay() {
   Keyboard.dismiss();
   dismissAssist();
-  setTimeout(() => router.replace('/home'), 300);
+  setTimeout(() => router.replace('/'), 300);
+}
+
+/** Signed out / offline: unlock if needed, then the app (Home, or sign-in). */
+async function openApp() {
+  if (isLocked() && !(await dismissKeyguard())) return;
+  leaveAssist();
+  router.replace('/');
+}
+
+/** A tap choice: a clarify option or one of several Places matches. */
+function Chip({ label, detail, onPress }: { label: string; detail?: string; onPress: () => void }) {
+  return (
+    <PressableBox
+      onPress={onPress}
+      accessibilityRole="button"
+      accessibilityLabel={detail ? `${label}, ${detail}` : label}
+      style={styles.chip}
+      pressedStyle={styles.pressed}
+    >
+      <RText variant="body" size={14} family={fonts.extrabold} numberOfLines={1}>
+        {label}
+      </RText>
+      {detail && (
+        <RText variant="caption" size={11} numberOfLines={1}>
+          {detail}
+        </RText>
+      )}
+    </PressableBox>
+  );
 }
 
 /** One of the top 3: time (bus ETA range), fare / fuel cost, mode pills. Rises in, staggered. */
@@ -459,6 +626,26 @@ const styles = StyleSheet.create({
   micOn: { backgroundColor: colors.accent },
   pressed: { opacity: 0.8 },
   suggestion: { paddingVertical: 8, gap: 2 },
+  thinking: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  blocker: { gap: 10 },
+  openApp: {
+    alignSelf: 'flex-start',
+    backgroundColor: colors.primary,
+    borderRadius: radius.pill,
+    paddingHorizontal: 20,
+    paddingVertical: 12,
+  },
+  choices: { gap: 8 },
+  chips: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
+  chip: {
+    maxWidth: '100%',
+    borderRadius: radius.card,
+    borderWidth: 1,
+    borderColor: colors.border,
+    backgroundColor: colors.background,
+    paddingHorizontal: 14,
+    paddingVertical: 8,
+  },
   results: { gap: 10 },
   resultsHeader: { flexDirection: 'row', alignItems: 'center', gap: 8 },
   card: { backgroundColor: colors.background, borderRadius: radius.card, padding: 14, gap: 8 },

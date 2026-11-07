@@ -1,15 +1,20 @@
 import { afterEach, beforeEach, describe, expect, it, jest } from '@jest/globals';
 
-import type { AiQuery, PlaceSuggestion } from '@/services/types';
+import type { AiQuery, Place, PlaceSuggestion } from '@/services/types';
 
 import {
   AI_TIMEOUT_MS,
   askCloseMode,
+  DETAILS_TIMEOUT_MS,
   findPlace,
+  loadPlace,
   ORIGIN_NOTICE,
   originNotice,
   PLACES_TIMEOUT_MS,
+  ROUTES_TIMEOUT_MS,
+  waitForRoutes,
   type CloseModeDeps,
+  type PlanDeps,
 } from '../closeModeFlow';
 import { isSavedPlaceName, mentionsSavedPlace } from '../savedPlaceWords';
 
@@ -205,6 +210,107 @@ describe('timeouts', () => {
     await expect(result).rejects.toMatchObject({ name: 'AbortError' });
     expect(aiSignal?.aborted).toBe(true);
     expect(deps.keywords).not.toHaveBeenCalled();
+    expect(jest.getTimerCount()).toBe(0);
+  });
+});
+
+describe('place details and route timeouts', () => {
+  const swargate: Place = {
+    id: 'swargate',
+    name: 'Swargate',
+    address: 'Swargate, Pune',
+    location: { latitude: 18.5, longitude: 73.86 },
+  } as Place;
+
+  beforeEach(() => {
+    jest.useFakeTimers();
+  });
+  afterEach(() => {
+    jest.useRealTimers();
+  });
+
+  const planDeps = (over: Partial<PlanDeps> = {}): PlanDeps => ({
+    details: jest.fn<PlanDeps['details']>(async () => swargate),
+    routesSettled: jest.fn<PlanDeps['routesSettled']>(async () => {}),
+    ...over,
+  });
+
+  it('loads the place when details answer in time', async () => {
+    await expect(loadPlace('swargate', planDeps())).resolves.toEqual({
+      kind: 'place',
+      place: swargate,
+    });
+  });
+
+  it('gives up on details after 5 s and cancels the request', async () => {
+    let detailsSignal: AbortSignal | undefined;
+    const deps = planDeps({
+      details: jest.fn<PlanDeps['details']>((_, s) => {
+        detailsSignal = s;
+        return hang(s);
+      }),
+    });
+    const result = loadPlace('swargate', deps);
+    await jest.advanceTimersByTimeAsync(DETAILS_TIMEOUT_MS - 1);
+    expect(detailsSignal?.aborted).toBe(false);
+    await jest.advanceTimersByTimeAsync(1);
+    await expect(result).resolves.toEqual({ kind: 'detailsTimeout' });
+    expect(detailsSignal?.aborted).toBe(true);
+  });
+
+  it('ignores details that arrive after the timeout', async () => {
+    let answer: ((p: Place) => void) | undefined;
+    const deps = planDeps({
+      details: jest.fn<PlanDeps['details']>(
+        () => new Promise<Place>((resolve) => (answer = resolve)), // ignores its signal
+      ),
+    });
+    const result = loadPlace('swargate', deps);
+    await jest.advanceTimersByTimeAsync(DETAILS_TIMEOUT_MS);
+    answer?.(swargate);
+    await expect(result).resolves.toEqual({ kind: 'detailsTimeout' });
+  });
+
+  it('waits for routes to settle', async () => {
+    let settle: (() => void) | undefined;
+    const deps = planDeps({
+      routesSettled: jest.fn<PlanDeps['routesSettled']>(
+        () => new Promise<void>((resolve) => (settle = resolve)),
+      ),
+    });
+    const result = waitForRoutes(deps);
+    await jest.advanceTimersByTimeAsync(ROUTES_TIMEOUT_MS - 1);
+    settle?.();
+    await expect(result).resolves.toBe('settled');
+  });
+
+  it('gives up on routes after 12 s and stops watching', async () => {
+    let watchSignal: AbortSignal | undefined;
+    const deps = planDeps({
+      routesSettled: jest.fn<PlanDeps['routesSettled']>((s) => {
+        watchSignal = s;
+        return hang(s);
+      }),
+    });
+    const result = waitForRoutes(deps);
+    await jest.advanceTimersByTimeAsync(ROUTES_TIMEOUT_MS);
+    await expect(result).resolves.toBe('routesTimeout');
+    expect(watchSignal?.aborted).toBe(true);
+    expect(jest.getTimerCount()).toBe(0);
+  });
+
+  it('closing the screen aborts both waits', async () => {
+    const unmount = new AbortController();
+    const deps = planDeps({
+      details: jest.fn<PlanDeps['details']>((_, s) => hang(s)),
+      routesSettled: jest.fn<PlanDeps['routesSettled']>((s) => hang(s)),
+    });
+    const details = loadPlace('swargate', deps, unmount.signal);
+    const routes = waitForRoutes(deps, unmount.signal);
+    await jest.advanceTimersByTimeAsync(1000);
+    unmount.abort();
+    await expect(details).rejects.toMatchObject({ name: 'AbortError' });
+    await expect(routes).rejects.toMatchObject({ name: 'AbortError' });
     expect(jest.getTimerCount()).toBe(0);
   });
 });

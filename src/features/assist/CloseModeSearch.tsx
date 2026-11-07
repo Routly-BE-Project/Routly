@@ -28,14 +28,18 @@ import { shownRoutes, useTripStore } from '../trip/tripStore';
 import { usePlaceAutocomplete } from '../trip/usePlaceAutocomplete';
 
 import { AssistPanel, OpenRoutlyNotice } from './AssistPanel';
-import { openApp } from './assistActions';
+import { openApp, type OpenTarget } from './assistActions';
 import {
+  abortError,
   askCloseMode,
   findPlace,
   isAbort,
+  loadPlace,
   originNotice,
+  waitForRoutes,
   type CloseModeDeps,
   type CloseModeOutcome,
+  type PlanDeps,
 } from './closeModeFlow';
 
 const NO_VEHICLES: Record<Vehicle, boolean> = { car: false, bike: false, cycle: false };
@@ -44,6 +48,8 @@ const TOP = 3;
 export const OFFLINE_TEXT = 'No internet connection. Routly needs it to find routes.';
 export const SAVED_PLACE_TEXT = 'Unlock to use your saved places';
 export const PLACES_TIMEOUT_TEXT = 'Couldn’t find that place.';
+export const DETAILS_TIMEOUT_TEXT = 'Couldn’t load that place.';
+export const ROUTES_TIMEOUT_TEXT = 'Routes are taking too long.';
 
 /** Close mode's AI Mode: the app's parser (no saved places) and its biased Places search. */
 const deps: CloseModeDeps = {
@@ -62,11 +68,30 @@ type Choices =
   | { kind: 'clarify'; question: string; options: string[]; query: AiQuery }
   | { kind: 'places'; options: PlaceSuggestion[]; query: AiQuery };
 
-/** Something only the full app can do; `prefill` goes into AI Mode there. */
+/** Something only the full app can do, and where Open Routly takes it. */
 interface Stop {
   text: string;
-  prefill?: string;
+  target?: OpenTarget;
 }
+
+/** Close mode's planning: the app's trip store, with its routes awaited. */
+const planDeps: PlanDeps = {
+  details: (placeId, signal) => useTripStore.getState().resolve(placeId, { signal }),
+  routesSettled: (signal) =>
+    new Promise<void>((resolve, reject) => {
+      const settled = () => useTripStore.getState().routes.status !== 'loading';
+      if (settled()) return resolve();
+      const unsubscribe = useTripStore.subscribe(() => {
+        if (!settled()) return;
+        unsubscribe();
+        resolve();
+      });
+      signal.addEventListener('abort', () => {
+        unsubscribe();
+        reject(abortError());
+      });
+    }),
+};
 
 /**
  * Close mode, signed in: "Where to?" by voice or text, from the current location, then the
@@ -85,6 +110,12 @@ export function CloseModeSearch() {
   /** The AI Mode parse or the place search is running. */
   const [thinking, setThinking] = useState(false);
   const inflight = useRef<AbortController | null>(null);
+  /** Loading the picked place and its routes; aborted by a new pick, a new ask, or closing. */
+  const planning = useRef<AbortController | null>(null);
+  /** The picked place's details are loading (old routes must not show meanwhile). */
+  const [loadingPlace, setLoadingPlace] = useState(false);
+  /** Routes took over 12 s: a late result is not shown. */
+  const [routesTimedOut, setRoutesTimedOut] = useState(false);
   const sessionToken = useTripStore((s) => s.sessionToken);
   const state = useTripStore((s) => s.routes);
   const priority = useTripStore((s) => s.priority);
@@ -96,7 +127,10 @@ export function CloseModeSearch() {
     void aiModeBlocker().then((b) => {
       if (b === 'offline') setStop({ text: OFFLINE_TEXT });
     });
-    return () => inflight.current?.abort();
+    return () => {
+      inflight.current?.abort();
+      planning.current?.abort();
+    };
   }, []);
 
   // Origin = where the phone is (the map, which usually tracks it, may not be mounted).
@@ -112,35 +146,61 @@ export function CloseModeSearch() {
     setMessage(null);
     setChoices(null);
     setStop(null);
+    setRoutesTimedOut(false);
   };
 
   /** A Places match → routes from here, with the parsed priority / time / modes. */
   const go = async (suggestion: PlaceSuggestion, parsed: AiQuery | null) => {
+    planning.current?.abort();
+    const controller = new AbortController();
+    planning.current = controller;
+    const { signal } = controller;
     Keyboard.dismiss();
     reset();
     setDestination(suggestion.primary);
+    setLoadingPlace(true);
     try {
+      // Details within 5 s (coordinates), else Open Routly with the name in AI Mode.
+      const loaded = await loadPlace(suggestion.placeId, planDeps, signal);
+      if (signal.aborted) return;
+      setLoadingPlace(false);
+      if (loaded.kind === 'detailsTimeout') {
+        setDestination(null);
+        setStop({
+          text: DETAILS_TIMEOUT_TEXT,
+          target: { kind: 'aiMode', text: suggestion.primary },
+        });
+        return;
+      }
       const trip = useTripStore.getState();
-      const place = await trip.resolve(suggestion.placeId);
       if (parsed?.priority) trip.setPriority(parsed.priority);
       // Always from here (never a From place left over in the app).
-      trip.planTo(place, {
+      trip.planTo(loaded.place, {
         departAt: futureDate(parsed?.departAt),
         modeFilter: parsed?.modes ?? null,
       });
-    } catch {
+      // Routes within 12 s, else Open Routly retries them in the app.
+      if ((await waitForRoutes(planDeps, signal)) === 'routesTimeout' && !signal.aborted) {
+        setRoutesTimedOut(true);
+        setStop({ text: ROUTES_TIMEOUT_TEXT, target: { kind: 'retryRoutes' } });
+      }
+    } catch (e) {
+      if (isAbort(e) || signal.aborted) return;
+      setLoadingPlace(false);
       setDestination(null);
       setMessage('Couldn’t find that place. Try again.');
+    } finally {
+      if (planning.current === controller) planning.current = null;
     }
   };
 
   const show = async (o: CloseModeOutcome, transcript: string) => {
     switch (o.kind) {
       case 'savedPlace':
-        setStop({ text: SAVED_PLACE_TEXT, prefill: transcript });
+        setStop({ text: SAVED_PLACE_TEXT, target: { kind: 'aiMode', text: transcript } });
         return;
       case 'placesTimeout':
-        setStop({ text: PLACES_TIMEOUT_TEXT, prefill: transcript });
+        setStop({ text: PLACES_TIMEOUT_TEXT, target: { kind: 'aiMode', text: transcript } });
         return;
       case 'noParse':
         setMessage('Didn’t catch a destination. Try “Swargate sabse sasta”.');
@@ -158,7 +218,8 @@ export function CloseModeSearch() {
         return;
       case 'pick':
         setOrigin(originNotice(o.query));
-        await go(o.place, o.query);
+        // Not awaited: the place and its routes have their own loading state and limits.
+        void go(o.place, o.query);
     }
   };
 
@@ -168,6 +229,7 @@ export function CloseModeSearch() {
     work: (signal: AbortSignal) => Promise<CloseModeOutcome>,
   ) => {
     inflight.current?.abort();
+    planning.current?.abort();
     const controller = new AbortController();
     inflight.current = controller;
     Keyboard.dismiss();
@@ -221,7 +283,9 @@ export function CloseModeSearch() {
     near,
   });
 
-  const ready = destination !== null && state.status === 'ready' ? state : null;
+  /** Routes are shown only for this pick, never stale ones or a result after the timeout. */
+  const showRoutes = destination !== null && !loadingPlace && !routesTimedOut;
+  const ready = showRoutes && state.status === 'ready' ? state : null;
   const top = useMemo(
     () => (ready ? shownRoutes(ready.routes, priority, vehicles).slice(0, TOP) : []),
     [ready, priority, vehicles],
@@ -280,7 +344,7 @@ export function CloseModeSearch() {
         </RText>
       )}
 
-      {stop && <OpenRoutlyNotice text={stop.text} onOpen={() => void openApp(stop.prefill)} />}
+      {stop && <OpenRoutlyNotice text={stop.text} onOpen={() => void openApp(stop.target)} />}
 
       {origin && (choices || destination !== null) && (
         <View style={styles.origin}>
@@ -360,8 +424,10 @@ export function CloseModeSearch() {
               </RText>
             </PressableBox>
           </View>
-          {state.status === 'loading' && <ActivityIndicator color={colors.primary} />}
-          {state.status === 'error' && (
+          {(loadingPlace || (showRoutes && state.status === 'loading')) && (
+            <ActivityIndicator color={colors.primary} />
+          )}
+          {showRoutes && state.status === 'error' && (
             <RText variant="caption" color={colors.danger}>
               {state.message}
             </RText>

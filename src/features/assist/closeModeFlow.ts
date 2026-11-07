@@ -1,4 +1,4 @@
-import type { AiQuery, PlaceSuggestion } from '@/services/types';
+import type { AiQuery, Place, PlaceSuggestion } from '@/services/types';
 
 import { choosePlace } from './placeChoice';
 import { isSavedPlaceName, mentionsSavedPlace } from './savedPlaceWords';
@@ -7,6 +7,10 @@ import { isSavedPlaceName, mentionsSavedPlace } from './savedPlaceWords';
 export const AI_TIMEOUT_MS = 7000;
 /** …or this for the Places search; then it says so, with Open Routly. */
 export const PLACES_TIMEOUT_MS = 5000;
+/** …or this for the picked place's details (coordinates). */
+export const DETAILS_TIMEOUT_MS = 5000;
+/** …or this for the routes to that place; then Open Routly retries in the app. */
+export const ROUTES_TIMEOUT_MS = 12000;
 
 export const ORIGIN_NOTICE = 'Starting from your current location';
 
@@ -17,7 +21,7 @@ export class TimeoutError extends Error {
   }
 }
 
-const abortError = () => {
+export const abortError = () => {
   const e = new Error('aborted');
   e.name = 'AbortError';
   return e;
@@ -147,4 +151,41 @@ export async function askCloseMode(
     };
   }
   return findPlace(query.to, query, deps, signal);
+}
+
+/** Planning a picked place from close mode (injected, so tests can be slow). */
+export interface PlanDeps {
+  /** The place's coordinates (Places details); rejects when `signal` aborts. */
+  details: (placeId: string, signal: AbortSignal) => Promise<Place>;
+  /** Resolves once the trip's routes stop loading (ready or error). */
+  routesSettled: (signal: AbortSignal) => Promise<void>;
+}
+
+/** Details within 5 s, else `detailsTimeout` (a late answer is ignored). */
+export async function loadPlace(
+  placeId: string,
+  deps: PlanDeps,
+  signal?: AbortSignal,
+): Promise<{ kind: 'place'; place: Place } | { kind: 'detailsTimeout' }> {
+  try {
+    const place = await withTimeout(DETAILS_TIMEOUT_MS, (s) => deps.details(placeId, s), signal);
+    return { kind: 'place', place };
+  } catch (e) {
+    if (e instanceof TimeoutError) return { kind: 'detailsTimeout' };
+    throw e;
+  }
+}
+
+/** Routes within 12 s, else `routesTimeout` (the late result is then not shown). */
+export async function waitForRoutes(
+  deps: PlanDeps,
+  signal?: AbortSignal,
+): Promise<'settled' | 'routesTimeout'> {
+  try {
+    await withTimeout(ROUTES_TIMEOUT_MS, (s) => deps.routesSettled(s), signal);
+    return 'settled';
+  } catch (e) {
+    if (e instanceof TimeoutError) return 'routesTimeout';
+    throw e;
+  }
 }

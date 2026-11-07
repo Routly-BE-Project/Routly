@@ -116,8 +116,8 @@ interface TripState {
 
   setFromDraft: (text: string | null) => void;
   setToDraft: (text: string | null) => void;
-  /** Resolve a suggestion to a place (ends the Places session). */
-  resolve: (placeId: string) => Promise<Place>;
+  /** Resolve a suggestion to a place (ends the Places session). `signal` cancels the request. */
+  resolve: (placeId: string, opts?: { signal?: AbortSignal }) => Promise<Place>;
   pickFrom: (endpoint: Endpoint) => void;
   pickTo: (place: Place) => void;
   swap: () => void;
@@ -271,8 +271,11 @@ export const useTripStore = create<TripState>()((set, get) => {
     setFromDraft: (fromDraft) => set({ fromDraft }),
     setToDraft: (toDraft) => set({ toDraft }),
 
-    resolve: async (placeId) => {
-      const place = await placesService.details(placeId, { sessionToken: get().sessionToken });
+    resolve: async (placeId, opts) => {
+      const place = await placesService.details(placeId, {
+        sessionToken: get().sessionToken,
+        signal: opts?.signal,
+      });
       set({ sessionToken: newSessionToken() });
       return place;
     },

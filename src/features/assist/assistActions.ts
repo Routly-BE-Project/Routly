@@ -7,6 +7,7 @@ import {
   isLocked,
   leaveAssist,
 } from '../../../modules/routly-assist';
+import { useTripStore } from '../trip/tripStore';
 
 /** Back to whatever was behind the overlay; the app itself opens on Home (or sign-in) next time. */
 export function closeOverlay() {
@@ -15,14 +16,27 @@ export function closeOverlay() {
   setTimeout(() => router.replace('/'), 300);
 }
 
+/** Where "Open Routly" lands. */
+export type OpenTarget =
+  /** Home with AI Mode prefilled (saved place, no match, details timeout). */
+  | { kind: 'aiMode'; text: string }
+  /** Routes for the trip close mode already planned, computed again (routes timeout). */
+  | { kind: 'retryRoutes' };
+
 /**
- * "Open Routly": unlock first (stays put if cancelled), then the app — Home with AI Mode
- * prefilled when `prefill` is given, else Home or sign-in.
+ * "Open Routly": unlock first (stays put if cancelled), then the app at `target`, else
+ * Home (or sign-in when signed out).
  */
-export async function openApp(prefill?: string) {
+export async function openApp(target?: OpenTarget) {
   if (isLocked() && !(await dismissKeyguard())) return;
   Keyboard.dismiss();
   leaveAssist();
-  if (prefill) router.replace({ pathname: '/home', params: { ai: prefill } });
-  else router.replace('/');
+  if (target?.kind === 'aiMode') {
+    router.replace({ pathname: '/home', params: { ai: target.text } });
+  } else if (target?.kind === 'retryRoutes') {
+    useTripStore.getState().retry();
+    router.replace('/routes');
+  } else {
+    router.replace('/');
+  }
 }

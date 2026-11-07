@@ -1,3 +1,4 @@
+import { router, useLocalSearchParams } from 'expo-router';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { type TextInput } from 'react-native';
 
@@ -16,6 +17,7 @@ import { useTripStore } from '../trip/tripStore';
 
 import { applyAiQuery, runAiQuery, type AiClarify } from './aiMode';
 import { AiModeCard } from './components/AiModeCard';
+import { HindiSpeechTip } from './components/HindiSpeechTip';
 import { useVoiceInput } from './useVoiceInput';
 import { TicketsGrid, type TicketTile } from './components/TicketsGrid';
 import { firstName, timeOfDay } from './greeting';
@@ -34,6 +36,23 @@ export function HomeScreen() {
   const [clarify, setClarify] = useState<AiClarify | null>(null);
   const [aiText, setAiText] = useState('');
   const voiceOn = prefs?.voiceForAiMode ?? true;
+  /** Close mode's "Open Routly" (saved place / no match): the request, ready to send. */
+  const { ai: aiPrefill } = useLocalSearchParams<{ ai?: string }>();
+  const setSheetIndex = sheet.setIndex;
+
+  const [prefilled, setPrefilled] = useState<string | undefined>();
+  if (aiPrefill !== prefilled) {
+    setPrefilled(aiPrefill);
+    if (aiPrefill) {
+      setAiText(aiPrefill);
+      setClarify(null);
+    }
+  }
+  useEffect(() => {
+    if (!aiPrefill) return;
+    setSheetIndex(SHEET_FULL);
+    router.setParams({ ai: undefined });
+  }, [aiPrefill, setSheetIndex]);
 
   // Search button on History / Profile lands here.
   useEffect(() => {
@@ -101,6 +120,8 @@ export function HomeScreen() {
           goToRoutes();
         }}
       />
+
+      {voiceOn && (prefs?.aiModeEnabled ?? true) && <HindiSpeechTip />}
 
       <AiModeCard
         enabled={prefs?.aiModeEnabled ?? true}

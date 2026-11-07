@@ -68,10 +68,12 @@ export const savedPlacesService: SavedPlacesService | null = supabase
 export const researchConsentService: ResearchConsentService | null = supabase
   ? createSupabaseResearchConsentService(supabase)
   : null;
+/** The offline keyword parser: AI Mode's fallback when the LLM call fails or times out. */
+export const keywordAiService: AiService = createMockAiService();
 /** Claude via the parse-trip edge function (keyword fallback); keywords only in mock-auth mode. */
 export const aiService: AiService = supabase
-  ? createSupabaseAiService(supabase, createMockAiService())
-  : createMockAiService();
+  ? createSupabaseAiService(supabase, keywordAiService)
+  : keywordAiService;
 export const preferencesService: PreferencesService = createLocalPreferencesService();
 export const locationService: LocationService = createLocationService();
 

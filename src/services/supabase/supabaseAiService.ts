@@ -55,7 +55,7 @@ function toQuery(raw: unknown): AiQuery | null {
  */
 export function createSupabaseAiService(supabase: SupabaseClient, fallback: AiService): AiService {
   return {
-    async parseQuery(text, context) {
+    async parseQuery(text, context, opts) {
       try {
         // The function verifies the user's JWT: send the current session token
         // explicitly, and skip the call (keywords only) when signed out.
@@ -72,6 +72,7 @@ export function createSupabaseAiService(supabase: SupabaseClient, fallback: AiSe
             learnFromTrips: context.learnFromTrips,
           },
           timeout: CLIENT_TIMEOUT_MS,
+          signal: opts?.signal,
         });
         if (error) throw error;
         const query = toQuery((data as { query?: unknown } | null)?.query);

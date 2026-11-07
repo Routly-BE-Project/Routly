@@ -350,7 +350,12 @@ export interface ResearchConsentService {
 
 export interface AiService {
   /** Null when nothing usable was understood. */
-  parseQuery(text: string, context: AiContext): Promise<AiQuery | null>;
+  /** `signal` aborts the request (the LLM-backed service then falls back to keywords). */
+  parseQuery(
+    text: string,
+    context: AiContext,
+    opts?: { signal?: AbortSignal },
+  ): Promise<AiQuery | null>;
 }
 
 /** Server copy of the saved places (Supabase `saved_places`). */

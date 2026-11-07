@@ -1,6 +1,6 @@
 import { getNetworkStateAsync } from 'expo-network';
 
-import { aiService, type AiContext, type AiQuery } from '@/services';
+import { aiService, keywordAiService, type AiContext, type AiQuery } from '@/services';
 import { useAuthStore } from '@/store/authStore';
 import { useRoutlyPrefs } from '@/store/routlyPrefsStore';
 
@@ -58,14 +58,19 @@ export async function applyAiQuery(query: AiQuery & { to: string }) {
 /**
  * The one AI Mode parser (in-app and close mode): the `parse-trip` edge function
  * (claude-haiku-4-5, one system prompt and tool schema), keyword fallback on failure.
- * The text goes through as typed or transcribed.
+ * The text goes through as typed or transcribed. `signal` aborts the call (→ keywords).
  */
 export async function parseAiText(
   text: string,
-  { personal = true }: { personal?: boolean } = {},
+  { personal = true, signal }: { personal?: boolean; signal?: AbortSignal } = {},
 ): Promise<AiQuery | null> {
   await useRoutlyPrefs.getState().hydrate();
-  return aiService.parseQuery(text, context({ personal }));
+  return aiService.parseQuery(text, context({ personal }), { signal });
+}
+
+/** AI Mode's offline fallback on its own (close mode, when the AI call timed out). */
+export function parseKeywords(text: string): Promise<AiQuery | null> {
+  return keywordAiService.parseQuery(text, context({ personal: false }));
 }
 
 /** Why AI Mode can't run right now (signed out, or no internet); null when it can. */

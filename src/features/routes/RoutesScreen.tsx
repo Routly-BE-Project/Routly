@@ -102,6 +102,7 @@ export function RoutesScreen() {
             focused: userPick !== null,
             plain: selectedLegs.every((l) => l.mode === 'walk'),
             destination: { name: to.name, location: to.location },
+            stops: selected.stops?.map((s) => ({ name: s.name, location: s.location })),
           }
         : CLEAN_MAP,
     [selected, selectedLegs, userPick, to],

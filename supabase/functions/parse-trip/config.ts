@@ -15,3 +15,5 @@ export const RATE_LIMIT_PER_HOUR = 30;
 
 export const MAX_TEXT_LENGTH = 500;
 export const MAX_SAVED_PLACES = 8;
+/** Intermediate stops returned (the app plans at most 3). */
+export const MAX_STOPS = 3;

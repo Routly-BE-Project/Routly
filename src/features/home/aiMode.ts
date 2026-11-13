@@ -52,6 +52,7 @@ export async function applyAiQuery(query: AiQuery & { to: string }) {
     priority: query.priority,
     departAt: futureDate(query.departAt),
     modeFilter: query.modes,
+    stops: query.stops,
   });
 }
 

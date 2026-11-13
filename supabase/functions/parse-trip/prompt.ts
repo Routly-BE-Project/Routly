@@ -27,6 +27,20 @@ export const planTripTool: Anthropic.Tool = {
           'Station", "Fergusson College Road, Pune". For a saved place use its label exactly ' +
           '("Home", "College", "Work", or a custom label).',
       },
+      stops: {
+        type: 'array',
+        maxItems: 3,
+        description:
+          'Intermediate stops between origin and destination, in visiting order (max 3). Only ' +
+          'places the rider says to pass through or visit first: "via X", "X then Y", "X hote ' +
+          'hue Y", "pehle X phir Y", "X से होते हुए Y". The final place goes in `to`, never here. ' +
+          'Same naming rules as `to`. Omit when there are none.',
+        items: {
+          type: 'object',
+          properties: { name: { type: 'string' } },
+          required: ['name'],
+        },
+      },
       priority: {
         type: 'string',
         enum: [...PRIORITIES],
@@ -79,6 +93,16 @@ Language cues:
 
 Saved places: the message lists the rider's saved place labels. Map "ghar", "ghari", "home", "my place" to "Home"; "college", "clg" to "College"; "office", "work", "kaam" to "Work". A matching custom label is returned as that label. Return the label even if the list says it has no address yet.
 Only use a saved label when the rider used that word. Never fill \`from\` (or \`to\`) with a saved place on your own, and never turn an area into a saved label because a saved place is there: "Kothrud to Viman Nagar" has from "Kothrud, Pune", even if Home is in Kothrud.
+
+Stops: places to pass through on the way, in order, go in \`stops\` (max 3); the last place is \`to\`.
+- "Swargate via Deccan" → stops [Deccan Gymkhana, Pune], to "Swargate, Pune"
+- "Deccan then Swargate" → stops [Deccan Gymkhana, Pune], to "Swargate, Pune"
+- "FC Road then Deccan then Swargate" → stops [Fergusson College Road, Pune; Deccan Gymkhana, Pune], to "Swargate, Pune"
+- "Shivajinagar hote hue Hinjewadi jaana hai" → stops [Shivajinagar, Pune], to "Hinjewadi, Pune"
+- "pehle Kothrud phir Baner" → stops [Kothrud, Pune], to "Baner, Pune"
+- "स्वारगेट से होते हुए हडपसर" → stops [Swargate, Pune], to "Hadapsar, Pune"
+- "Kothrud to Viman Nagar via Koregaon Park" → from "Kothrud, Pune", stops [Koregaon Park, Pune], to "Viman Nagar, Pune"
+A plain "X to Y" or "X se Y" has an origin and no stops.
 
 Origin: set \`from\` only when the rider names a starting point ("X to Y", "X se Y", "from X", "X pasun"). "sabse sasta way to Swargate" and "mala FC road la jaycha aahe" have no \`from\`.
 

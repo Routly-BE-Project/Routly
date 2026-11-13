@@ -42,6 +42,24 @@ export function DestinationPin({ name }: { name: string }) {
   );
 }
 
+/** A numbered stop on a multi-stop trip, with its name above. */
+export function StopPin({ n, name }: { n: number; name: string }) {
+  return (
+    <View style={styles.markerBox}>
+      <View style={styles.labelChip}>
+        <RText variant="body" size={11} family={fonts.bold} numberOfLines={1}>
+          {name}
+        </RText>
+      </View>
+      <View style={styles.stopDot}>
+        <RText variant="small" size={11} family={fonts.extrabold} color={colors.textOnPrimary}>
+          {n}
+        </RText>
+      </View>
+    </View>
+  );
+}
+
 /**
  * Android snapshots custom markers to a bitmap sized from the root view, so
  * give label + pin markers a fixed box (content bottom-centred) or the lower
@@ -53,6 +71,17 @@ const SMALL_BOX = 30;
 
 const styles = StyleSheet.create({
   markerBox: { ...MARKER_BOX, alignItems: 'center', justifyContent: 'flex-end' },
+  stopDot: {
+    width: 22,
+    height: 22,
+    borderRadius: 11,
+    marginTop: 4,
+    backgroundColor: colors.primary,
+    borderWidth: 2,
+    borderColor: colors.surface,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
   labelChip: {
     maxWidth: MARKER_BOX.width - 8,
     backgroundColor: colors.surface,

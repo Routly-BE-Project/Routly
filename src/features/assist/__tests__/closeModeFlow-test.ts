@@ -5,6 +5,7 @@ import type { AiQuery, Place, PlaceSuggestion } from '@/services/types';
 import {
   AI_TIMEOUT_MS,
   askCloseMode,
+  continueResolution,
   DETAILS_TIMEOUT_MS,
   findPlace,
   loadPlace,
@@ -312,5 +313,81 @@ describe('place details and route timeouts', () => {
     await expect(details).rejects.toMatchObject({ name: 'AbortError' });
     await expect(routes).rejects.toMatchObject({ name: 'AbortError' });
     expect(jest.getTimerCount()).toBe(0);
+  });
+});
+
+describe('stops in close mode', () => {
+  it.each([
+    ['English', 'to Swargate via home', ['Home']],
+    ['Hinglish', 'pehle ghar phir Swargate', ['ghar']],
+    ['Devanagari', 'घर से होते हुए स्वारगेट', ['घर']],
+    ['later stop', 'Deccan then office then Swargate', ['Deccan Gymkhana, Pune', 'office']],
+  ])('%s: a saved-place word as a stop → unlock, no Places search', async (_, text, stops) => {
+    const deps = makeDeps({
+      parse: jest.fn<CloseModeDeps['parse']>(async () => llm({ to: 'Swargate, Pune', stops })),
+    });
+    await expect(askCloseMode(text, deps)).resolves.toEqual({ kind: 'savedPlace' });
+    expect(deps.autocomplete).not.toHaveBeenCalled();
+  });
+
+  it('resolves stops in order, then the destination', async () => {
+    const deps = makeDeps({
+      parse: jest.fn<CloseModeDeps['parse']>(async () =>
+        llm({ to: 'Swargate, Pune', stops: ['Deccan, Pune', 'Shivajinagar, Pune'] }),
+      ),
+      autocomplete: jest.fn<CloseModeDeps['autocomplete']>(async (text) => [
+        place(text.split(',')[0]!),
+      ]),
+    });
+    const outcome = await askCloseMode('Deccan then Shivajinagar then Swargate', deps);
+    expect(deps.autocomplete.mock.calls.map((c) => c[0])).toEqual([
+      'Deccan, Pune',
+      'Shivajinagar, Pune',
+      'Swargate, Pune',
+    ]);
+    expect(outcome).toMatchObject({
+      kind: 'pick',
+      place: { primary: 'Swargate' },
+      stops: [{ primary: 'Deccan' }, { primary: 'Shivajinagar' }],
+    });
+  });
+
+  it('an ambiguous stop shows chips for that stop only, then carries on in order', async () => {
+    const ambiguous = [place('Phoenix Marketcity'), place('Phoenix Mall Wakad')];
+    const deps = makeDeps({
+      parse: jest.fn<CloseModeDeps['parse']>(async () =>
+        llm({ to: 'Swargate, Pune', stops: ['Phoenix', 'Deccan, Pune'] }),
+      ),
+      autocomplete: jest.fn<CloseModeDeps['autocomplete']>(async (text) =>
+        text === 'Phoenix' ? ambiguous : [place(text.split(',')[0]!)],
+      ),
+    });
+    const first = await askCloseMode('via Phoenix and Deccan to Swargate', deps);
+    expect(first).toMatchObject({ kind: 'choose', stopNumber: 1, options: ambiguous });
+    // Nothing after the ambiguous stop was searched yet.
+    expect(deps.autocomplete).toHaveBeenCalledTimes(1);
+    if (first.kind !== 'choose') throw new Error('expected chips');
+
+    const done = await continueResolution(first.resolution, ambiguous[1]!, deps);
+    expect(done).toMatchObject({
+      kind: 'pick',
+      place: { primary: 'Swargate' },
+      stops: [{ primary: 'Phoenix Mall Wakad' }, { primary: 'Deccan' }],
+    });
+  });
+
+  it('an ambiguous destination after the stops is not a stop chip', async () => {
+    const deps = makeDeps({
+      parse: jest.fn<CloseModeDeps['parse']>(async () =>
+        llm({ to: 'hinjawadi', stops: ['Deccan, Pune'] }),
+      ),
+      autocomplete: jest.fn<CloseModeDeps['autocomplete']>(async (text) =>
+        text === 'hinjawadi'
+          ? [place('Hinjewadi'), place('Hinjewadi Phase 1')]
+          : [place(text.split(',')[0]!)],
+      ),
+    });
+    const outcome = await askCloseMode('Deccan then hinjawadi', deps);
+    expect(outcome).toMatchObject({ kind: 'choose', stopNumber: null });
   });
 });

@@ -33,6 +33,7 @@ import { openApp, type OpenTarget } from './assistActions';
 import {
   abortError,
   askCloseMode,
+  continueResolution,
   findPlace,
   isAbort,
   loadPlace,
@@ -41,6 +42,7 @@ import {
   type CloseModeDeps,
   type CloseModeOutcome,
   type PlanDeps,
+  type Resolution,
 } from './closeModeFlow';
 
 const NO_VEHICLES: Record<Vehicle, boolean> = { car: false, bike: false, cycle: false };
@@ -67,7 +69,15 @@ const deps: CloseModeDeps = {
 /** Tap-to-pick choices: AI Mode's clarify question, or several Places matches. */
 type Choices =
   | { kind: 'clarify'; question: string; options: string[]; query: AiQuery }
-  | { kind: 'places'; options: PlaceSuggestion[]; query: AiQuery };
+  | {
+      kind: 'places';
+      options: PlaceSuggestion[];
+      query: AiQuery;
+      /** Where a chip tap continues (stops then destination, in order). */
+      resolution: Resolution;
+      /** 1-based when choosing a stop, null for the destination. */
+      stopNumber: number | null;
+    };
 
 /** Something only the full app can do, and where Open Routly takes it. */
 interface Stop {
@@ -153,14 +163,22 @@ export function CloseModeSearch() {
   };
 
   /** A Places match → routes from here, with the parsed priority / time / modes. */
-  const go = async (suggestion: PlaceSuggestion, parsed: AiQuery | null) => {
+  const go = async (
+    suggestion: PlaceSuggestion,
+    parsed: AiQuery | null,
+    stopSuggestions: PlaceSuggestion[] = [],
+  ) => {
     planning.current?.abort();
     const controller = new AbortController();
     planning.current = controller;
     const { signal } = controller;
     Keyboard.dismiss();
     reset();
-    setDestination(suggestion.primary);
+    setDestination(
+      stopSuggestions.length
+        ? `${suggestion.primary} via ${stopSuggestions.map((s) => s.primary).join(', ')}`
+        : suggestion.primary,
+    );
     setPicked({
       placeId: suggestion.placeId,
       name: suggestion.primary,
@@ -168,11 +186,14 @@ export function CloseModeSearch() {
     });
     setLoadingPlace(true);
     try {
-      // Details within 5 s (coordinates), else Open Routly with the name in AI Mode.
-      const loaded = await loadPlace(suggestion.placeId, planDeps, signal);
-      if (signal.aborted) return;
+      // Details within 5 s each (coordinates), else Open Routly with the name in AI Mode.
+      const [loaded, ...stopLoads] = await Promise.all(
+        [suggestion, ...stopSuggestions].map((s) => loadPlace(s.placeId, planDeps, signal)),
+      );
+      if (signal.aborted || !loaded) return;
       setLoadingPlace(false);
-      if (loaded.kind === 'detailsTimeout') {
+      const stopPlaces = stopLoads.flatMap((l) => (l.kind === 'place' ? [l.place] : []));
+      if (loaded.kind === 'detailsTimeout' || stopPlaces.length < stopLoads.length) {
         setDestination(null);
         setStop({
           text: DETAILS_TIMEOUT_TEXT,
@@ -187,6 +208,7 @@ export function CloseModeSearch() {
       trip.planTo(loaded.place, {
         departAt: futureDate(parsed?.departAt),
         modeFilter: parsed?.modes ?? null,
+        stops: stopPlaces,
       });
       // Routes within 12 s, else Open Routly retries them in the app.
       if ((await waitForRoutes(planDeps, signal)) === 'routesTimeout' && !signal.aborted) {
@@ -223,12 +245,18 @@ export function CloseModeSearch() {
         return;
       case 'choose':
         setOrigin(originNotice(o.query));
-        setChoices({ kind: 'places', options: o.options, query: o.query });
+        setChoices({
+          kind: 'places',
+          options: o.options,
+          query: o.query,
+          resolution: o.resolution,
+          stopNumber: o.stopNumber,
+        });
         return;
       case 'pick':
         setOrigin(originNotice(o.query));
-        // Not awaited: the place and its routes have their own loading state and limits.
-        void go(o.place, o.query);
+        // Not awaited: the places and their routes have their own loading state and limits.
+        void go(o.place, o.query, o.stops);
     }
   };
 
@@ -275,6 +303,10 @@ export function CloseModeSearch() {
     void run(query, (signal) =>
       findPlace(option, { ...parsed, to: option, clarify: undefined }, deps, signal),
     );
+
+  /** A chip for an ambiguous stop or destination: that place, then the rest in order. */
+  const pickPlaceChoice = (option: PlaceSuggestion, resolution: Resolution) =>
+    void run(query, (signal) => continueResolution(resolution, option, deps, signal));
 
   const voice = useVoiceInput({
     onTranscript: setQuery,
@@ -365,7 +397,11 @@ export function CloseModeSearch() {
       {choices && (
         <View style={styles.choices}>
           <RText variant="body" family={fonts.extrabold}>
-            {choices.kind === 'clarify' ? choices.question : 'Which one?'}
+            {choices.kind === 'clarify'
+              ? choices.question
+              : choices.stopNumber
+                ? `Which one for stop ${choices.stopNumber}?`
+                : 'Which one?'}
           </RText>
           <View style={styles.chips}>
             {choices.kind === 'clarify'
@@ -381,7 +417,7 @@ export function CloseModeSearch() {
                     key={option.placeId}
                     label={option.primary}
                     detail={option.secondary}
-                    onPress={() => void go(option, choices.query)}
+                    onPress={() => pickPlaceChoice(option, choices.resolution)}
                   />
                 ))}
           </View>

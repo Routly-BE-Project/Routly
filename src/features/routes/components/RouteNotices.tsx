@@ -20,6 +20,8 @@ function noticeText(n: RouteNotice): string {
       return 'Metro is closed now — showing other options';
     case 'partialFailure':
       return `Couldn’t load ${n.failed.map((s) => sourceNames[s]).join(', ')} options right now`;
+    case 'segmentFailed':
+      return `No route found from ${n.from} to ${n.to} by bus, metro or auto — showing direct options through all stops`;
   }
 }
 

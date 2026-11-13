@@ -22,10 +22,16 @@ import { canShowPlaceInfo, openPlaceInfo } from '../placeInfo/placeInfoStore';
 import { placeIcon } from '../places/placeIcon';
 import { isSet, useSavedPlaces } from '../places/savedPlaces';
 
-import { useTripStore } from './tripStore';
+import { MAX_STOPS, unresolvedStops, useTripStore } from './tripStore';
 import { usePlaceAutocomplete } from './usePlaceAutocomplete';
 
-type Field = 'from' | 'to';
+/** From, To, or an intermediate stop (by its key). */
+type Field = 'from' | 'to' | `stop:${string}`;
+
+const stopKeyOf = (field: Field | null) => (field?.startsWith('stop:') ? field.slice(5) : null);
+
+/** Height one stop field adds to the From→To rail. */
+const STOP_ROW_PX = 60;
 
 const START = { start: 0, end: 0 };
 
@@ -45,7 +51,14 @@ export function DirectionsCard({ toInputRef, onPicked, onError }: DirectionsCard
   const [active, setActive] = useState<Field | null>(null);
   /** The field holding keyboard focus (drives the text scroll position). */
   const [focused, setFocused] = useState<Field | null>(null);
-  const draft = active === 'from' ? trip.fromDraft : active === 'to' ? trip.toDraft : null;
+  const activeStop = trip.stops.find((s) => s.key === stopKeyOf(active));
+  const draft =
+    active === 'from'
+      ? trip.fromDraft
+      : active === 'to'
+        ? trip.toDraft
+        : (activeStop?.draft ?? null);
+  const unresolved = unresolvedStops(trip.stops);
   const { suggestions, loading, failed } = usePlaceAutocomplete(draft ?? '', {
     enabled: draft !== null,
     sessionToken: trip.sessionToken,
@@ -66,20 +79,25 @@ export function DirectionsCard({ toInputRef, onPicked, onError }: DirectionsCard
     setActive(null);
     try {
       const place = await trip.resolve(s.placeId);
-      if (field === 'from') trip.pickFrom({ kind: 'place', place });
-      else trip.pickTo(place);
-      afterPick();
+      choose(field, place);
     } catch (e) {
       onError(e instanceof Error ? e.message : 'Couldn’t open that place.');
     }
   };
 
+  /** A picked place for From, To or a stop. */
+  const choose = (field: Field, place: Place) => {
+    const stopKey = stopKeyOf(field);
+    if (field === 'from') trip.pickFrom({ kind: 'place', place });
+    else if (stopKey) trip.pickStop(stopKey, place);
+    else trip.pickTo(place);
+    afterPick();
+  };
+
   const pickSaved = (field: Field, place: Place) => {
     Keyboard.dismiss();
     setActive(null);
-    if (field === 'from') trip.pickFrom({ kind: 'place', place });
-    else trip.pickTo(place);
-    afterPick();
+    choose(field, place);
   };
 
   const useMyLocation = () => {
@@ -96,7 +114,7 @@ export function DirectionsCard({ toInputRef, onPicked, onError }: DirectionsCard
   return (
     <View style={[styles.card, shadows.selectedCard]}>
       <View style={styles.body}>
-        <RouteRail />
+        <RouteRail line={38 + trip.stops.length * STOP_ROW_PX} />
         <View style={styles.fields}>
           <View style={styles.field}>
             <RText variant="fieldLabel">From</RText>
@@ -119,6 +137,79 @@ export function DirectionsCard({ toInputRef, onPicked, onError }: DirectionsCard
               style={styles.input}
             />
           </View>
+          {trip.stops.map((stop, i) => {
+            const field: Field = `stop:${stop.key}`;
+            const n = i + 1;
+            return (
+              <View key={stop.key} style={styles.stopRow}>
+                <View style={[styles.field, styles.stopField]}>
+                  <RText variant="fieldLabel">Stop {n}</RText>
+                  <BottomSheetTextInput
+                    value={stop.draft ?? stop.place?.name ?? ''}
+                    onChangeText={(t) => trip.setStopDraft(stop.key, t)}
+                    onFocus={() => {
+                      setActive(field);
+                      setFocused(field);
+                    }}
+                    onBlur={() => {
+                      setFocused(null);
+                      // Left empty with a place picked: show the place again.
+                      if (stop.place && stop.draft !== null && !stop.draft.trim()) {
+                        trip.setStopDraft(stop.key, null);
+                      }
+                    }}
+                    selection={focused === field ? undefined : START}
+                    placeholder="Search a stop"
+                    placeholderTextColor={colors.textSecondary}
+                    selectTextOnFocus
+                    accessibilityLabel={`Stop ${n}`}
+                    returnKeyType="search"
+                    style={styles.input}
+                  />
+                </View>
+                <View style={styles.stopActions}>
+                  <PressableBox
+                    onPress={() => trip.moveStop(stop.key, -1)}
+                    disabled={i === 0}
+                    accessibilityRole="button"
+                    accessibilityLabel={`Move stop ${n} up`}
+                    accessibilityState={{ disabled: i === 0 }}
+                    hitSlop={4}
+                    style={[styles.stopButton, i === 0 && styles.stopButtonOff]}
+                  >
+                    <RText variant="body" family={fonts.extrabold}>
+                      ↑
+                    </RText>
+                  </PressableBox>
+                  <PressableBox
+                    onPress={() => trip.moveStop(stop.key, 1)}
+                    disabled={i === trip.stops.length - 1}
+                    accessibilityRole="button"
+                    accessibilityLabel={`Move stop ${n} down`}
+                    accessibilityState={{ disabled: i === trip.stops.length - 1 }}
+                    hitSlop={4}
+                    style={[styles.stopButton, i === trip.stops.length - 1 && styles.stopButtonOff]}
+                  >
+                    <RText variant="body" family={fonts.extrabold}>
+                      ↓
+                    </RText>
+                  </PressableBox>
+                  <PressableBox
+                    onPress={() => {
+                      if (active === field) setActive(null);
+                      trip.removeStop(stop.key);
+                    }}
+                    accessibilityRole="button"
+                    accessibilityLabel={`Remove stop ${n}`}
+                    hitSlop={4}
+                    style={styles.stopButton}
+                  >
+                    <Icon name="close" size={16} color={colors.textSecondary} />
+                  </PressableBox>
+                </View>
+              </View>
+            );
+          })}
           <View style={styles.field}>
             <RText variant="fieldLabel">To</RText>
             <BottomSheetTextInput
@@ -148,6 +239,37 @@ export function DirectionsCard({ toInputRef, onPicked, onError }: DirectionsCard
             afterPick();
           }}
         />
+      </View>
+
+      <View style={styles.stopFooter}>
+        {trip.stops.length < MAX_STOPS && (
+          <PressableBox
+            onPress={() => {
+              trip.addStop();
+              const added = useTripStore.getState().stops.at(-1);
+              if (added) {
+                setActive(`stop:${added.key}`);
+                setFocused(null);
+              }
+            }}
+            accessibilityRole="button"
+            accessibilityLabel="Add stop"
+            hitSlop={6}
+            style={styles.addStop}
+          >
+            <Icon name="plus" size={16} color={colors.primary} />
+            <RText variant="body" size={14} family={fonts.extrabold} color={colors.primary}>
+              Add stop
+            </RText>
+          </PressableBox>
+        )}
+        {unresolved.length > 0 && (
+          <RText variant="caption" color={colors.danger} accessibilityRole="alert">
+            {unresolved.length === 1
+              ? `Pick a place for stop ${unresolved[0]} to find routes.`
+              : `Pick places for stops ${unresolved.join(' and ')} to find routes.`}
+          </RText>
+        )}
       </View>
 
       {active === 'from' && trip.from.kind === 'place' && (
@@ -250,6 +372,13 @@ const styles = StyleSheet.create({
   },
   body: { flexDirection: 'row', alignItems: 'center', gap: 10 },
   fields: { flex: 1, gap: 8 },
+  stopRow: { flexDirection: 'row', alignItems: 'center', gap: 6 },
+  stopField: { flex: 1 },
+  stopActions: { flexDirection: 'row', alignItems: 'center' },
+  stopButton: { width: 32, height: 40, alignItems: 'center', justifyContent: 'center' },
+  stopButtonOff: { opacity: 0.3 },
+  stopFooter: { gap: 6, paddingTop: 8 },
+  addStop: { flexDirection: 'row', alignItems: 'center', gap: 6, alignSelf: 'flex-start' },
   field: {
     backgroundColor: colors.background,
     borderRadius: radius.tileSm,

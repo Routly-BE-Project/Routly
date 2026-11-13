@@ -72,11 +72,30 @@ export interface CloseModeDeps {
   autocomplete: (text: string, signal: AbortSignal) => Promise<PlaceSuggestion[]>;
 }
 
+/** Stops then the destination, resolved one at a time in order; `resolved` so far. */
+export interface Resolution {
+  query: AiQuery;
+  /** Search strings: the stops in order, then the destination last. */
+  names: string[];
+  resolved: PlaceSuggestion[];
+}
+
 export type PlaceOutcome =
-  /** A saved-place word: close mode can't use saved places (unlock → AI Mode). */
+  /** A saved-place word (destination or any stop): close mode can't use saved places. */
   | { kind: 'savedPlace' }
-  | { kind: 'pick'; place: PlaceSuggestion; query: AiQuery }
-  | { kind: 'choose'; options: PlaceSuggestion[]; query: AiQuery }
+  /** Everything resolved: the destination and the stops in order. */
+  | { kind: 'pick'; place: PlaceSuggestion; stops: PlaceSuggestion[]; query: AiQuery }
+  /**
+   * One name is ambiguous: tap a chip, then `continueResolution`. `stopNumber` (1-based)
+   * when it's a stop, null for the destination.
+   */
+  | {
+      kind: 'choose';
+      options: PlaceSuggestion[];
+      query: AiQuery;
+      resolution: Resolution;
+      stopNumber: number | null;
+    }
   | { kind: 'notFound'; searchText: string }
   /** Places didn't answer in time. */
   | { kind: 'placesTimeout' };
@@ -104,14 +123,18 @@ export async function parseWithin(
   }
 }
 
-/** A destination search string → a place, a choice of 3, or why not. */
-export async function findPlace(
+type OneOutcome =
+  | { kind: 'pick'; place: PlaceSuggestion }
+  | { kind: 'choose'; options: PlaceSuggestion[] }
+  | { kind: 'notFound'; searchText: string }
+  | { kind: 'placesTimeout' };
+
+/** One search string → a place, a choice of 3, or why not (5 s limit). */
+async function searchOne(
   searchText: string,
-  query: AiQuery,
   deps: CloseModeDeps,
   signal?: AbortSignal,
-): Promise<PlaceOutcome> {
-  if (isSavedPlaceName(searchText)) return { kind: 'savedPlace' };
+): Promise<OneOutcome> {
   let suggestions: PlaceSuggestion[];
   try {
     suggestions = await withTimeout(
@@ -125,8 +148,61 @@ export async function findPlace(
   }
   const choice = choosePlace(searchText, suggestions);
   if (choice.kind === 'none') return { kind: 'notFound', searchText };
-  if (choice.kind === 'pick') return { kind: 'pick', place: choice.place, query };
-  return { kind: 'choose', options: choice.options, query };
+  return choice;
+}
+
+/**
+ * Resolves the remaining names in order (stops first, destination last). Stops at the first
+ * ambiguous one with chips; a saved-place word anywhere means unlock instead.
+ */
+export async function resolvePlaces(
+  res: Resolution,
+  deps: CloseModeDeps,
+  signal?: AbortSignal,
+): Promise<PlaceOutcome> {
+  if (res.names.some(isSavedPlaceName)) return { kind: 'savedPlace' };
+  const resolved = [...res.resolved];
+  for (let i = resolved.length; i < res.names.length; i++) {
+    const one = await searchOne(res.names[i]!, deps, signal);
+    if (one.kind === 'pick') {
+      resolved.push(one.place);
+      continue;
+    }
+    if (one.kind === 'choose') {
+      return {
+        kind: 'choose',
+        options: one.options,
+        query: res.query,
+        resolution: { ...res, resolved },
+        stopNumber: i < res.names.length - 1 ? i + 1 : null,
+      };
+    }
+    return one;
+  }
+  const place = resolved[resolved.length - 1]!;
+  return { kind: 'pick', place, stops: resolved.slice(0, -1), query: res.query };
+}
+
+/** After a chip tap: that place, then the rest in order. */
+export const continueResolution = (
+  resolution: Resolution,
+  chosen: PlaceSuggestion,
+  deps: CloseModeDeps,
+  signal?: AbortSignal,
+) => resolvePlaces({ ...resolution, resolved: [...resolution.resolved, chosen] }, deps, signal);
+
+/** A destination (with the query's stops before it) → places, a choice of 3, or why not. */
+export function findPlace(
+  searchText: string,
+  query: AiQuery,
+  deps: CloseModeDeps,
+  signal?: AbortSignal,
+): Promise<PlaceOutcome> {
+  return resolvePlaces(
+    { query, names: [...(query.stops ?? []), searchText], resolved: [] },
+    deps,
+    signal,
+  );
 }
 
 /**
@@ -140,6 +216,7 @@ export async function askCloseMode(
   signal?: AbortSignal,
 ): Promise<CloseModeOutcome> {
   const query = await parseWithin(text, deps, signal);
+  if (query?.stops?.some(isSavedPlaceName)) return { kind: 'savedPlace' };
   if (!query?.to) {
     if (mentionsSavedPlace(text)) return { kind: 'savedPlace' };
     if (!query) return { kind: 'noParse' };

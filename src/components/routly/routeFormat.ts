@@ -35,6 +35,16 @@ export function formatClock12(hhmm: string): string {
   return `${h % 12 || 12}:${m[2]} ${h < 12 ? 'AM' : 'PM'}`;
 }
 
+/** An ISO time as an India clock time: "2026-11-13T05:12:00Z" → "10:42 AM". */
+export function clockIst(iso: string): string {
+  const t = Date.parse(iso);
+  if (!Number.isFinite(t)) return '';
+  const ist = new Date(t + 5.5 * 60 * 60 * 1000);
+  const hh = String(ist.getUTCHours()).padStart(2, '0');
+  const mm = String(ist.getUTCMinutes()).padStart(2, '0');
+  return formatClock12(`${hh}:${mm}`);
+}
+
 const MODE_NAMES: Record<Mode, string> = {
   walk: 'Walk',
   metro: 'Metro',

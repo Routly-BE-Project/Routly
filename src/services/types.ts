@@ -106,6 +106,20 @@ export interface Route {
   meta?: string;
   /** Own-vehicle routes costed from the user's saved vehicle: "₹40 fuel" / "₹12 charge". */
   costNote?: 'fuel' | 'charge';
+  /** Trips with intermediate stops: each stop, in order, and when it's reached. */
+  stops?: RouteStop[];
+}
+
+/** An intermediate stop on a multi-stop trip. */
+export interface RouteStop {
+  name: string;
+  location: LatLng;
+  /** Reached at the end of `legs[afterLegIndex]`. */
+  afterLegIndex: number;
+  /** Expected arrival, ISO 8601. */
+  arriveAt: string;
+  /** Minutes waited there for the next scheduled ride (beyond the 5 min stop buffer). */
+  waitMin?: number;
 }
 
 export interface RankedRoute extends Route {
@@ -195,6 +209,8 @@ export interface AiQuery {
   clarify?: string;
   /** 2–3 likely destinations to offer with `clarify`. */
   clarifyOptions?: string[];
+  /** Intermediate stops, in order ("via Deccan", "pehle X phir Y"); at most 3. */
+  stops?: string[];
   /** Which parser produced it ('keywords' = the offline fallback). */
   source: 'llm' | 'keywords';
 }
@@ -219,7 +235,9 @@ export type RouteNotice =
   /** Metro isn't running at this hour; transit options are buses only. */
   | { kind: 'metroClosed' }
   /** Some modes failed; the rest are shown. */
-  | { kind: 'partialFailure'; failed: RouteSource[] };
+  | { kind: 'partialFailure'; failed: RouteSource[] }
+  /** Multi-stop: no bus / metro / auto option for one segment (direct road routes still shown). */
+  | { kind: 'segmentFailed'; from: string; to: string };
 
 export interface RoutesResult {
   /**
@@ -246,6 +264,10 @@ export interface RoutingService {
       signal?: AbortSignal;
       /** Saved car / scooty: own-vehicle routes costed and named from them. */
       ownVehicles?: Partial<Record<'car' | 'bike', OwnVehicleProfile>>;
+      /** Intermediate stops, in order (at most 3). */
+      stops?: Place[];
+      /** Name of the origin, for "No route found from <origin> to <stop>". */
+      fromName?: string;
     },
   ): Promise<RoutesResult>;
   /** The 3 cards on Home: top pick, cheapest, fastest. */
@@ -272,6 +294,8 @@ export interface RouteRequestLog {
   at: Date;
   from: { name: string; location: LatLng };
   to: { name: string; location: LatLng };
+  /** Intermediate stops in order (empty without stops). */
+  stops: { name: string; placeId: string; location: LatLng }[];
   priority: Priority;
   routes: RankedRoute[];
 }

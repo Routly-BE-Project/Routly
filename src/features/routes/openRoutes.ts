@@ -15,6 +15,8 @@ export interface RoutesParams {
   departAt?: Date;
   /** Only / never these modes (AI Mode: "metro se", "no bus"). */
   modeFilter?: ModeFilter;
+  /** Intermediate stops, in order (AI Mode: "via Deccan", "pehle X phir Y"). */
+  stops?: string[];
 }
 
 /** Shows the Routes tab for the trip already in the trip store. */
@@ -24,11 +26,18 @@ export function goToRoutes() {
 }
 
 /** Plans a trip from free text (AI Mode, History "Repeat") and shows Routes. */
-export async function openRoutes({ from, to, priority, departAt, modeFilter }: RoutesParams) {
+export async function openRoutes({
+  from,
+  to,
+  priority,
+  departAt,
+  modeFilter,
+  stops,
+}: RoutesParams) {
   if (priority) useTripStore.getState().setPriority(priority);
   const result = await useTripStore
     .getState()
-    .plan(to, from, { departAt, modeFilter })
+    .plan(to, from, { departAt, modeFilter, stops })
     .catch((): PlanResult => ({ ok: false, reason: 'notFound', text: to }));
   if (!result.ok) {
     showToast(

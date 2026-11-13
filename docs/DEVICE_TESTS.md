@@ -98,3 +98,58 @@ Tap the mic and say the phrase.
 - [ ] Open the same place's sheet twice in one session → the second open is instant (no skeleton).
 - [ ] Kill and restart the app, open the same place → it loads again (skeleton briefly): nothing was kept between sessions.
 - [ ] Scroll a long suggestion list without opening any sheet → no Place Details calls (check Google Cloud console → Places API metrics, or the dev log).
+
+---
+
+## Phase 3 — Multiple stops
+
+Before testing: deploy the updated `parse-trip` function (AI Mode stops) and apply the
+`route_requests.stops` migration. Both are optional for the planner itself, which works without them.
+
+### Planner
+
+- [ ] Routes → under the search card tap **+ Add stop** → a "Stop 1" field appears between From and To with ↑ ↓ ✕, and the cursor is ready to search.
+- [ ] With Stop 1 empty → red "Pick a place for stop 1 to find routes." and **no** routes load (the list doesn't refresh).
+- [ ] Type "Deccan" in Stop 1 → the same suggestions as To (with ⓘ); pick one → the message disappears and routes load.
+- [ ] Add Stop 2 and Stop 3 → **+ Add stop** disappears after 3 stops.
+- [ ] Leave Stop 2 empty with Stops 1 and 3 picked → "Pick a place for stop 2 to find routes."
+- [ ] Tap ↓ on Stop 1 → it swaps with Stop 2 and routes reload; ↑ is greyed out on the first stop and ↓ on the last.
+- [ ] Tap ✕ on a stop → it's removed, the others renumber, and routes reload.
+- [ ] Saved places (Home / Work) can be picked for a stop from the saved list.
+- [ ] Swap (⇅) with stops → From and To swap and the stops reverse order.
+
+### Results
+
+- [ ] 1 stop (e.g. Kothrud → Deccan → Swargate) → up to 10 options: direct **Auto / Cab / (your car or scooty) / Walk** through the stop, plus combinations like "Metro → Auto", "Bus → Bus".
+- [ ] No "Cab → Cab" card when a direct "Cab" through the stop is shown.
+- [ ] Combinations don't include your own car / scooty for just one part.
+- [ ] Expand a combined route → the steps show a highlighted "Stop 1 · Deccan — Arrive 10:42 AM" row between the segments; if the next bus/metro leaves later, "· wait N min".
+- [ ] Expand a direct Cab route with 2 stops → 3 legs, with "Stop 1" and "Stop 2" rows between them, each with an arrival time.
+- [ ] The map shows numbered stop pins (1, 2, 3) with their names, plus the destination pin; the camera frames all of them.
+- [ ] Change priority (Fastest / Cheapest / …) → the list re-ranks without reloading.
+- [ ] Pick a stop far outside Pune transit (or late at night) where a segment has no bus/metro/auto → either the direct options show with the banner "No route found from <A> to <B> by bus, metro or auto…", or, if nothing at all is found, "No route found from <A> to <B>" with Retry (no empty list).
+- [ ] **Start** on a multi-stop route → navigation follows all legs in order.
+- [ ] Dev build, Metro log: each stops search prints `[routing] stops search (N stops): X Google calls, Y trips`.
+
+### AI Mode (after deploying parse-trip)
+
+- [ ] "Swargate via Deccan" → Routes with Stop 1 = Deccan, To = Swargate.
+- [ ] "FC Road then Deccan then Swargate" → Stops: FC Road, Deccan; To: Swargate.
+- [ ] "Shivajinagar hote hue Hinjewadi jaana hai" → Stop: Shivajinagar; To: Hinjewadi.
+- [ ] "pehle Kothrud phir Baner" → Stop: Kothrud; To: Baner.
+- [ ] "स्वारगेट से होते हुए हडपसर" → Stop: Swargate; To: Hadapsar.
+- [ ] **Before deploying** (old function): "Swargate via Deccan" still plans to Swargate (without the stop), no error.
+- [ ] Airplane mode, then off with the AI unreachable (keyword fallback): "to Swargate via Deccan" → Stop Deccan, To Swargate.
+
+### Close mode
+
+- [ ] Locked, say "Deccan then Swargate" → "To Swargate via Deccan" with routes; the expanded route shows the stop with an arrival time.
+- [ ] Say "via Phoenix to Swargate" (ambiguous stop) → "Which one for stop 1?" chips; tap one → then Swargate resolves and routes show.
+- [ ] Say "pehle ghar phir Swargate" → "Unlock to use your saved places" + **Open Routly** (no search).
+- [ ] Say "Swargate via office" → same saved-places message.
+
+### Logging (after applying the migration)
+
+- [ ] Do a search with 2 stops, then in Supabase → `route_requests` → the newest row has `stops` = `[{name, place_id, lat, lng, order: 1}, {…, order: 2}]`.
+- [ ] A search without stops → `stops` = `[]`.
+- [ ] **Before applying the migration**: searches still log rows (without stops); nothing is lost.

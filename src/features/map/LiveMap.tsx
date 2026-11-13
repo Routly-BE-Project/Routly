@@ -6,7 +6,7 @@ import MapView, { Marker, PROVIDER_GOOGLE, Polyline, type LatLng } from 'react-n
 import { fallbackOrigin } from '@/services';
 import { colors, modeColors } from '@/theme/routly';
 
-import { DestinationPin, LegBadge, StartMarker } from './MapMarkers';
+import { DestinationPin, LegBadge, StartMarker, StopPin } from './MapMarkers';
 import { mapStyle, tint } from './mapStyle';
 import { useMapStore, type MapContent } from './mapStore';
 
@@ -128,6 +128,7 @@ export function LiveMap({
       ? [
           ...picked.flatMap((r) => r.legs.flatMap((l) => l.polyline ?? [])),
           ...(content?.destination ? [content.destination.location] : []),
+          ...(content?.stops ?? []).map((s) => s.location),
         ]
       : [];
     const first = coords[0];
@@ -279,6 +280,20 @@ export function LiveMap({
             ) : null;
           }),
         )}
+
+      {selection !== 'none' &&
+        content?.stops?.map((stop, i) => (
+          <Marker
+            key={`stop-${i}-${stop.name}`}
+            coordinate={stop.location}
+            anchor={{ x: 0.5, y: 1 }}
+            tracksViewChanges={tracks}
+            zIndex={3}
+            accessibilityLabel={`Stop ${i + 1}: ${stop.name}`}
+          >
+            <StopPin n={i + 1} name={stop.name} />
+          </Marker>
+        ))}
 
       {content?.destination && selection !== 'none' && (
         <Marker

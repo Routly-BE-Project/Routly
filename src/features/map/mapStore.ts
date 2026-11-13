@@ -24,6 +24,8 @@ export interface MapContent {
   /** Just the path: no mode badges (the walking-only route). */
   plain?: boolean;
   destination?: { name: string; location: LatLng };
+  /** Intermediate stops of a multi-stop trip, in order (numbered markers). */
+  stops?: { name: string; location: LatLng }[];
 }
 
 export type LocationStatus = 'unknown' | 'granted' | 'denied';

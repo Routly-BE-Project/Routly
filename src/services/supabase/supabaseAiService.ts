@@ -24,8 +24,26 @@ const modes = (v: unknown): Mode[] | undefined => {
   return list.length ? list : undefined;
 };
 
+/** At most this many stops are planned. */
+const MAX_STOPS = 3;
+
+/**
+ * `stops` as [{name}] (or plain strings), in order. Absent (an edge function deployed
+ * before stops existed) or malformed → no stops.
+ */
+const stopNames = (v: unknown): string[] | undefined => {
+  if (!Array.isArray(v)) return undefined;
+  const names = v
+    .flatMap((s) => {
+      const name = str(typeof s === 'string' ? s : (s as { name?: unknown } | null)?.name);
+      return name ? [name] : [];
+    })
+    .slice(0, MAX_STOPS);
+  return names.length ? names : undefined;
+};
+
 /** Defensive: the app only trusts fields it knows. */
-function toQuery(raw: unknown): AiQuery | null {
+export function toQuery(raw: unknown): AiQuery | null {
   if (!raw || typeof raw !== 'object') return null;
   const q = raw as Record<string, unknown>;
   const m = (q.modes ?? {}) as Record<string, unknown>;
@@ -36,6 +54,7 @@ function toQuery(raw: unknown): AiQuery | null {
   return {
     from: str(q.from),
     to,
+    stops: stopNames(q.stops),
     priority: PRIORITIES.find((p) => p === q.priority),
     modes: filter.include || filter.exclude ? filter : undefined,
     departAt: str(q.departAt),

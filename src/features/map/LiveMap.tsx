@@ -11,6 +11,10 @@ import { stationColors, stationShort } from '../fuel/FuelChips';
 import { DestinationPin, LegBadge, StartMarker, StationPin, StopPin } from './MapMarkers';
 import { mapStyle, tint } from './mapStyle';
 import { useMapStore, type MapContent } from './mapStore';
+import { appendOnlyOrder } from './markerOrder';
+
+/** Stable default, so the station order isn't recomputed every render. */
+const NO_STATIONS: FuelStation[] = [];
 
 export interface LiveMapProps {
   content: MapContent | undefined;
@@ -86,13 +90,19 @@ export function LiveMap({
   satellite,
   traffic,
   recenterKey,
-  stations = [],
+  stations = NO_STATIONS,
   onStationPress,
 }: LiveMapProps) {
-  const sortedStations = useMemo(
-    () => [...stations].sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0)),
-    [stations],
-  );
+  // Stations: append-only order (see markerOrder.ts), carried from the previous render.
+  const [stationOrder, setStationOrder] = useState(() => ({
+    source: stations,
+    ...appendOnlyOrder([], stations),
+  }));
+  let orderedStations = stationOrder;
+  if (stationOrder.source !== stations) {
+    orderedStations = { source: stations, ...appendOnlyOrder(stationOrder.ids, stations) };
+    setStationOrder(orderedStations);
+  }
   const stationTracks = useTracksViewChanges(
     stations.map((st) => `${st.id}:${st.kinds[0]}:${st.verified}`).join(),
   );
@@ -314,9 +324,22 @@ export function LiveMap({
           </Marker>
         ))}
 
-      {/* Sorted by id, never by distance: react-native-maps (Android, new architecture)
-          can't move a marker it has attached, so retained markers must keep their order. */}
-      {sortedStations.map((st) => {
+      {content?.destination && selection !== 'none' && (
+        <Marker
+          // Remount per destination: a fresh snapshot instead of a re-layout.
+          key={content.destination.name}
+          coordinate={content.destination.location}
+          anchor={{ x: 0.5, y: 1 }}
+          tracksViewChanges={tracks}
+          zIndex={4}
+          accessibilityLabel={`Destination: ${content.destination.name}`}
+        >
+          <DestinationPin name={content.destination.name} />
+        </Marker>
+      )}
+      {/* Always the map's last children, in append-only order: react-native-maps (Android)
+          replaces a marker added mid-list and leaves the old one on the map (markerOrder.ts). */}
+      {orderedStations.items.map((st) => {
         const kind = st.kinds[0] ?? 'petrol';
         return (
           <Marker
@@ -336,20 +359,6 @@ export function LiveMap({
           </Marker>
         );
       })}
-
-      {content?.destination && selection !== 'none' && (
-        <Marker
-          // Remount per destination: a fresh snapshot instead of a re-layout.
-          key={content.destination.name}
-          coordinate={content.destination.location}
-          anchor={{ x: 0.5, y: 1 }}
-          tracksViewChanges={tracks}
-          zIndex={4}
-          accessibilityLabel={`Destination: ${content.destination.name}`}
-        >
-          <DestinationPin name={content.destination.name} />
-        </Marker>
-      )}
     </MapView>
   );
 }

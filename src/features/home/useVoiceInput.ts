@@ -57,6 +57,10 @@ const trace = (event: string, detail = '') => {
  * The hook that started the recognizer session. Speech events are global: without this,
  * AI Mode on Home (mounted under close mode) would take close mode's words and errors.
  */
+/** Mic not allowed and the permission dialog can't show (lock screen). */
+export const MIC_LOCKED_TEXT =
+  'Unlock your phone to let Routly use the microphone, or type instead.';
+
 let sessionOwner: symbol | null = null;
 
 let installedPromise: Promise<Set<string> | null> | null = null;
@@ -115,6 +119,15 @@ async function recognitionOptions(): Promise<ExpoSpeechRecognitionOptions> {
   };
 }
 
+/** Microphone allowed already (no prompt). */
+export async function micAllowed(): Promise<boolean> {
+  try {
+    return (await ExpoSpeechRecognitionModule.getPermissionsAsync()).granted;
+  } catch {
+    return false;
+  }
+}
+
 async function ensurePermission(): Promise<boolean> {
   const current = await ExpoSpeechRecognitionModule.getPermissionsAsync();
   if (current.granted) return true;
@@ -143,13 +156,24 @@ interface VoiceInputOptions {
   onError: (message: string) => void;
   /** Mic level 0..1 while listening (close mode's waveform); off when not given. */
   onVolume?: (level: number) => void;
+  /**
+   * False when the permission dialog can't be shown (over the lock screen): a missing
+   * microphone permission is then reported through onError instead of asked for.
+   */
+  canPrompt?: () => boolean;
 }
 
 /**
  * Tap-to-talk speech-to-text for AI Mode: `toggle()` starts listening, a
  * second `toggle()` stops and submits. Also submits after 1.5 s of silence.
  */
-export function useVoiceInput({ onTranscript, onDone, onError, onVolume }: VoiceInputOptions) {
+export function useVoiceInput({
+  onTranscript,
+  onDone,
+  onError,
+  onVolume,
+  canPrompt,
+}: VoiceInputOptions) {
   const [listening, setListening] = useState(false);
   /** Tapped, but the recognizer hasn't started yet (permission, locale check). */
   const [starting, setStarting] = useState(false);
@@ -162,9 +186,9 @@ export function useVoiceInput({ onTranscript, onDone, onError, onVolume }: Voice
   /** The recognizer answered this session's start. */
   const started = useRef(false);
   // Latest callbacks without re-subscribing the native listeners.
-  const callbacks = useRef({ onTranscript, onDone, onError, onVolume });
+  const callbacks = useRef({ onTranscript, onDone, onError, onVolume, canPrompt });
   useEffect(() => {
-    callbacks.current = { onTranscript, onDone, onError, onVolume };
+    callbacks.current = { onTranscript, onDone, onError, onVolume, canPrompt };
   });
   const wantsVolume = useRef(!!onVolume);
 
@@ -242,6 +266,11 @@ export function useVoiceInput({ onTranscript, onDone, onError, onVolume }: Voice
 
   const start = useCallback(async () => {
     setStarting(true);
+    if (callbacks.current.canPrompt?.() === false && !(await micAllowed())) {
+      setStarting(false);
+      callbacks.current.onError(MIC_LOCKED_TEXT);
+      return;
+    }
     if (!(await ensurePermission())) {
       setStarting(false);
       return;

@@ -442,7 +442,11 @@ export interface LocationService {
    * A fresh, high-accuracy fix (never the cached last position). Asks for
    * permission if needed. Rejects with LocationFixError.
    */
-  currentFix(opts: { timeoutMs: number }): Promise<LocationFix>;
+  currentFix(opts: {
+    timeoutMs: number;
+    /** False: never show a permission or location-settings dialog (lock screen). Default true. */
+    prompt?: boolean;
+  }): Promise<LocationFix>;
   /** Returns an unsubscribe function. */
   watch(cb: (pos: LatLng) => void): () => void;
   /** Foreground fixes with speed / heading for navigation. Returns an unsubscribe function. */

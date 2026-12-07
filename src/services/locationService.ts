@@ -38,9 +38,9 @@ export function createLocationService(): LocationService {
       return status === Location.PermissionStatus.GRANTED ? 'granted' : 'denied';
     },
 
-    async currentFix({ timeoutMs }) {
+    async currentFix({ timeoutMs, prompt = true }) {
       let permission = await Location.getForegroundPermissionsAsync();
-      if (!permission.granted && permission.canAskAgain) {
+      if (!permission.granted && permission.canAskAgain && prompt) {
         permission = await Location.requestForegroundPermissionsAsync();
       }
       if (!permission.granted) throw new LocationFixError('denied', permission.canAskAgain);
@@ -53,7 +53,7 @@ export function createLocationService(): LocationService {
         const { coords } = await Promise.race([
           Location.getCurrentPositionAsync({
             accuracy: Location.Accuracy.Highest,
-            mayShowUserSettingsDialog: true,
+            mayShowUserSettingsDialog: prompt,
           }),
           timeout,
         ]);

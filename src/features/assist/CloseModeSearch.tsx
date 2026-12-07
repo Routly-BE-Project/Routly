@@ -17,7 +17,7 @@ import { useRoutlyPrefs } from '@/store/routlyPrefsStore';
 
 import { dismissKeyguard, isLocked, leaveAssist } from '../../../modules/routly-assist';
 import { aiModeBlocker, futureDate, parseAiText, parseKeywords } from '../home/aiMode';
-import { useVoiceInput } from '../home/useVoiceInput';
+import { micAllowed, useVoiceInput } from '../home/useVoiceInput';
 import { useMapStore } from '../map/mapStore';
 import { canShowPlaceInfo, type PlaceInfoTarget } from '../placeInfo/placeInfoStore';
 import { bookWith } from '../rides/handoff';
@@ -207,7 +207,7 @@ export function CloseModeSearch() {
   useEffect(() => {
     if (useMapStore.getState().userLocation) return;
     locationService
-      .currentFix({ timeoutMs: 10_000 })
+      .currentFix({ timeoutMs: 10_000, prompt: !isLocked() })
       .then((fix) => useMapStore.getState().setUserLocation(fix.position))
       .catch(() => setMessage(NO_LOCATION_TEXT));
   }, []);
@@ -317,7 +317,9 @@ export function CloseModeSearch() {
       }
       // Pickup is "near me": wait for a fix rather than price from the city centre.
       if (!useMapStore.getState().userLocation) {
-        const fix = await locationService.currentFix({ timeoutMs: 5000 }).catch(() => null);
+        const fix = await locationService
+          .currentFix({ timeoutMs: 5000, prompt: !isLocked() })
+          .catch(() => null);
         if (signal.aborted) return;
         if (!fix) {
           setRide(null);
@@ -460,6 +462,8 @@ export function CloseModeSearch() {
       else ask(text);
     },
     onError: setMessage,
+    // Over the lock screen a system dialog would drop the overlay for the lock screen.
+    canPrompt: () => !isLocked(),
     onVolume: (v) => {
       level.value = withTiming(v, { duration: 90 });
     },
@@ -476,7 +480,8 @@ export function CloseModeSearch() {
   useEffect(() => {
     void aiModeBlocker().then((b) => {
       if (b === 'offline') setStop({ text: OFFLINE_TEXT });
-      else toggleVoice.current();
+      // Only when the mic is already allowed: never open with a permission dialog.
+      else void micAllowed().then((ok) => ok && toggleVoice.current());
     });
   }, []);
 

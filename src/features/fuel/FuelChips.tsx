@@ -89,13 +89,15 @@ export function FuelChips({ top, right }: { top: number; right: number }) {
             );
           })}
       </ScrollView>
-      {enabled && status !== 'loading' && (
+      {enabled && (
         <RText variant="small" style={styles.note} accessibilityLiveRegion="polite">
-          {status === 'error'
-            ? 'Couldn’t load stations. Move the map to retry.'
-            : selected.length === 0
-              ? 'Pick a fuel type'
-              : `${count} station${count === 1 ? '' : 's'} nearby`}
+          {selected.length === 0
+            ? 'Pick a fuel type'
+            : status === 'error' && count === 0
+              ? 'Couldn’t load stations. Move the map to retry.'
+              : status === 'loading' && count === 0
+                ? 'Finding stations…'
+                : `${count} station${count === 1 ? '' : 's'} on the map`}
         </RText>
       )}
     </View>

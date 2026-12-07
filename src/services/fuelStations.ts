@@ -212,11 +212,97 @@ export function distanceM(a: LatLng, b: LatLng): number {
   return 2 * R * Math.asin(Math.sqrt(h));
 }
 
-/** Search centres snap to a ~550 m grid, so nearby pans reuse the session cache. */
-const GRID = 0.005;
-export function searchCacheKey(center: LatLng, selected: StationKind[]): string {
-  const snap = (v: number) => (Math.round(v / GRID) * GRID).toFixed(3);
-  return `${snap(center.latitude)},${snap(center.longitude)}|${[...selected].sort().join('+')}`;
+/** The visible map: centre plus the span shown (react-native-maps' Region). */
+export interface MapRegion extends LatLng {
+  latitudeDelta: number;
+  longitudeDelta: number;
+}
+
+/** One square of the search grid: searched once per session and selection, then cached. */
+export interface SearchTile {
+  key: string;
+  center: LatLng;
+  /** Centre to corner (m): a circle this big covers the whole square. */
+  radiusM: number;
+  low: LatLng;
+  high: LatLng;
+}
+
+/**
+ * Grid sizes in degrees (≈2.2, 4.4, 8.9, 18 and 36 km squares). The smallest size whose
+ * squares cover the visible map in at most `MAX_TILES` searches wins: zoomed in, small
+ * squares list every pump; zoomed out, bigger squares still cover the whole map. The grid
+ * is fixed (not centred on the map), so panning back and forth reuses the cached squares.
+ */
+export const TILE_SIZES = [0.02, 0.04, 0.08, 0.16, 0.32];
+export const MAX_TILES = 9;
+
+export function tilesForRegion(region: MapRegion, max = MAX_TILES): SearchTile[] {
+  const south = region.latitude - region.latitudeDelta / 2;
+  const north = region.latitude + region.latitudeDelta / 2;
+  const west = region.longitude - region.longitudeDelta / 2;
+  const east = region.longitude + region.longitudeDelta / 2;
+  for (const [n, size] of TILE_SIZES.entries()) {
+    const i0 = Math.floor(south / size);
+    const i1 = Math.floor(north / size);
+    const j0 = Math.floor(west / size);
+    const j1 = Math.floor(east / size);
+    const count = (i1 - i0 + 1) * (j1 - j0 + 1);
+    if (count > max && n < TILE_SIZES.length - 1) continue;
+    const tiles: SearchTile[] = [];
+    for (let i = i0; i <= i1; i++) {
+      for (let j = j0; j <= j1; j++) {
+        const low = { latitude: i * size, longitude: j * size };
+        const high = { latitude: (i + 1) * size, longitude: (j + 1) * size };
+        const center = { latitude: (i + 0.5) * size, longitude: (j + 0.5) * size };
+        tiles.push({
+          key: `${size}:${i}:${j}`,
+          center,
+          radiusM: Math.ceil(distanceM(center, high)),
+          low: { latitude: round6(low.latitude), longitude: round6(low.longitude) },
+          high: { latitude: round6(high.latitude), longitude: round6(high.longitude) },
+        });
+      }
+    }
+    // Zoomed far out (bigger than the largest grid allows): the squares nearest the centre.
+    return tiles
+      .sort((a, b) => distanceM(region, a.center) - distanceM(region, b.center))
+      .slice(0, max);
+  }
+  return [];
+}
+
+const round6 = (v: number) => Math.round(v * 1e6) / 1e6;
+
+/** Cache key for one square and a chip selection (order doesn't matter). */
+export const tileCacheKey = (tile: SearchTile, selected: StationKind[]) =>
+  `${tile.key}|${[...selected].sort().join('+')}`;
+
+/**
+ * Adds a square's stations to what's on the map (by id: a station near a square's edge can
+ * come back from both). Kinds are combined; a kind only one search confirmed stays unverified.
+ */
+export function addStations(into: Map<string, FuelStation>, stations: FuelStation[]) {
+  for (const s of stations) {
+    const prev = into.get(s.id);
+    if (!prev) {
+      into.set(s.id, s);
+      continue;
+    }
+    const kinds = STATION_KINDS.filter((k) => prev.kinds.includes(k) || s.kinds.includes(k));
+    if (kinds.length !== prev.kinds.length) {
+      into.set(s.id, { ...prev, kinds, verified: prev.verified && s.verified });
+    }
+  }
+}
+
+/** At most `max` stations, nearest the map centre first (keeps the map responsive). */
+export function nearestStations(all: Iterable<FuelStation>, center: LatLng, max: number) {
+  const list = [...all];
+  if (list.length <= max) return list;
+  return list
+    .sort((a, b) => distanceM(center, a.location) - distanceM(center, b.location))
+    .slice(0, max);
 }
 
 /** The saved vehicles' fuels → the chips to preselect (petrol when none is saved). */

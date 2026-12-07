@@ -190,7 +190,12 @@ export function LiveMap({
       toolbarEnabled={false}
       onMapReady={() => setReady(true)}
       onRegionChangeComplete={(r) =>
-        useMapStore.getState().setMapCenter({ latitude: r.latitude, longitude: r.longitude })
+        useMapStore.getState().setMapRegion({
+          latitude: r.latitude,
+          longitude: r.longitude,
+          latitudeDelta: r.latitudeDelta,
+          longitudeDelta: r.longitudeDelta,
+        })
       }
       initialRegion={{ ...origin, latitudeDelta: 0.12, longitudeDelta: 0.12 }}
       accessibilityLabel="Live map"

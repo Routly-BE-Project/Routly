@@ -1,15 +1,14 @@
 import {
   FALLBACK_QUERY,
-  distanceM,
   fallbackKinds,
   mergeStations,
-  searchCacheKey,
+  tileCacheKey,
   toStation,
   type FuelStation,
   type GooglePlace,
+  type SearchTile,
   type StationKind,
 } from '../fuelStations';
-import type { LatLng } from '../types';
 
 import { googleRequest } from './googleClient';
 
@@ -18,11 +17,6 @@ export type GooglePostFn = <T>(
   url: string,
   opts: { method?: 'GET' | 'POST'; body?: unknown; fieldMask?: string; signal?: AbortSignal },
 ) => Promise<T>;
-
-/** Search radius around the map centre (m). */
-export const STATION_RADIUS_M = 3000;
-/** Text-search hits further than this from the centre are dropped (it only biases). */
-const MAX_FALLBACK_DISTANCE_M = STATION_RADIUS_M * 1.5;
 
 /**
  * Nearby Search: fuelOptions / evChargeOptions are what we need them for; nothing else
@@ -35,11 +29,10 @@ export const TEXT_FIELD_MASK =
   'places.id,places.displayName,places.shortFormattedAddress,places.location,places.types';
 
 export interface FuelStationService {
-  search(
-    center: LatLng,
-    selected: StationKind[],
-    opts?: { signal?: AbortSignal },
-  ): Promise<FuelStation[]>;
+  /** This square's stations if it was already searched this session (no network). */
+  cached(tile: SearchTile, selected: StationKind[]): FuelStation[] | undefined;
+  /** Searches one square (or returns the cached / in-flight search for it). */
+  searchTile(tile: SearchTile, selected: StationKind[]): Promise<FuelStation[]>;
 }
 
 const stations = (places: GooglePlace[] | undefined) =>
@@ -49,70 +42,76 @@ const stations = (places: GooglePlace[] | undefined) =>
   });
 
 /**
- * Fuel and EV stations around a point (Places API New). One Nearby Search for the selected
- * station types, then one Text Search per fuel Google didn't confirm via fuelOptions
- * (common in India). Results are cached in memory for the session, keyed by a ~550 m grid.
+ * Fuel and EV stations in one grid square (Places API New). One Nearby Search for the
+ * selected station types (circle around the square), then one Text Search per fuel Google
+ * didn't confirm via fuelOptions (common in India), restricted to the square. Results are
+ * cached in memory for the session; a square already being searched isn't searched twice.
  */
 export function createGoogleFuelStationService(
   request: GooglePostFn = googleRequest,
 ): FuelStationService {
   const cache = new Map<string, FuelStation[]>();
+  const pending = new Map<string, Promise<FuelStation[]>>();
+
+  async function fetchTile(tile: SearchTile, selected: StationKind[]): Promise<FuelStation[]> {
+    const includedTypes = [
+      ...(selected.some((k) => k !== 'ev') ? ['gas_station'] : []),
+      ...(selected.includes('ev') ? ['electric_vehicle_charging_station'] : []),
+    ];
+    const nearbyRes = await request<{ places?: GooglePlace[] }>(
+      'https://places.googleapis.com/v1/places:searchNearby',
+      {
+        method: 'POST',
+        fieldMask: NEARBY_FIELD_MASK,
+        body: {
+          includedTypes,
+          maxResultCount: 20,
+          rankPreference: 'DISTANCE',
+          locationRestriction: { circle: { center: tile.center, radius: tile.radiusM } },
+        },
+      },
+    );
+    const nearby = stations(nearbyRes.places);
+
+    const fallbacks = await Promise.all(
+      fallbackKinds(selected, nearby).map(async (kind) => {
+        const res = await request<{ places?: GooglePlace[] }>(
+          'https://places.googleapis.com/v1/places:searchText',
+          {
+            method: 'POST',
+            fieldMask: TEXT_FIELD_MASK,
+            body: {
+              textQuery: FALLBACK_QUERY[kind],
+              maxResultCount: 20,
+              locationRestriction: { rectangle: { low: tile.low, high: tile.high } },
+            },
+          },
+        );
+        return { kind, stations: stations(res.places) };
+      }),
+    );
+    return mergeStations(selected, nearby, fallbacks, tile.center);
+  }
 
   return {
-    async search(center, selected, opts) {
-      if (selected.length === 0) return [];
-      const key = searchCacheKey(center, selected);
+    cached: (tile, selected) =>
+      selected.length === 0 ? [] : cache.get(tileCacheKey(tile, selected)),
+
+    searchTile(tile, selected) {
+      if (selected.length === 0) return Promise.resolve([]);
+      const key = tileCacheKey(tile, selected);
       const hit = cache.get(key);
-      if (hit) return hit;
-
-      const circle = { center, radius: STATION_RADIUS_M };
-      const includedTypes = [
-        ...(selected.some((k) => k !== 'ev') ? ['gas_station'] : []),
-        ...(selected.includes('ev') ? ['electric_vehicle_charging_station'] : []),
-      ];
-      const nearbyRes = await request<{ places?: GooglePlace[] }>(
-        'https://places.googleapis.com/v1/places:searchNearby',
-        {
-          method: 'POST',
-          fieldMask: NEARBY_FIELD_MASK,
-          signal: opts?.signal,
-          body: {
-            includedTypes,
-            maxResultCount: 20,
-            rankPreference: 'DISTANCE',
-            locationRestriction: { circle },
-          },
-        },
-      );
-      const nearby = stations(nearbyRes.places);
-
-      const fallbacks = await Promise.all(
-        fallbackKinds(selected, nearby).map(async (kind) => {
-          const res = await request<{ places?: GooglePlace[] }>(
-            'https://places.googleapis.com/v1/places:searchText',
-            {
-              method: 'POST',
-              fieldMask: TEXT_FIELD_MASK,
-              signal: opts?.signal,
-              body: {
-                textQuery: FALLBACK_QUERY[kind],
-                maxResultCount: 20,
-                locationBias: { circle },
-              },
-            },
-          );
-          return {
-            kind,
-            stations: stations(res.places).filter(
-              (s) => distanceM(center, s.location) <= MAX_FALLBACK_DISTANCE_M,
-            ),
-          };
-        }),
-      );
-
-      const result = mergeStations(selected, nearby, fallbacks, center);
-      cache.set(key, result);
-      return result;
+      if (hit) return Promise.resolve(hit);
+      const inFlight = pending.get(key);
+      if (inFlight) return inFlight;
+      const p = fetchTile(tile, selected)
+        .then((result) => {
+          cache.set(key, result);
+          return result;
+        })
+        .finally(() => pending.delete(key));
+      pending.set(key, p);
+      return p;
     },
   };
 }

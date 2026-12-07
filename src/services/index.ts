@@ -97,7 +97,7 @@ export const placeInfoService: PlaceInfoService = hasGoogleMapsKey
 /** Fuel / EV stations on the Home map (Fuel chips): Places Nearby + Text Search, session cache. */
 export const fuelStationService: FuelStationService = hasGoogleMapsKey
   ? createGoogleFuelStationService()
-  : { search: async () => [] };
+  : { cached: () => [], searchTile: async () => [] };
 export const directionsService: DirectionsService = hasGoogleMapsKey
   ? createGoogleDirectionsService(safetyService)
   : createMockDirectionsService();

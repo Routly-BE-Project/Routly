@@ -1,5 +1,6 @@
 import { create } from 'zustand';
 
+import type { MapRegion } from '@/services/fuelStations';
 import type { LatLng, Leg } from '@/services/types';
 
 import type { TabName } from '../shell/tabs';
@@ -38,7 +39,10 @@ interface MapState {
   locationStatus: LocationStatus;
   /** Centre of the main map after the last pan/zoom ("Choose on map" starts here). */
   mapCenter: LatLng | null;
+  /** The visible area after the last pan/zoom (centre + span). */
+  mapRegion: MapRegion | null;
   setMapCenter: (center: LatLng) => void;
+  setMapRegion: (region: MapRegion) => void;
   setContent: (tab: TabName, content: MapContent) => void;
   setUserLocation: (pos: LatLng) => void;
   setArea: (area: string | null) => void;
@@ -51,7 +55,13 @@ export const useMapStore = create<MapState>()((set) => ({
   area: null,
   locationStatus: 'unknown',
   mapCenter: null,
+  mapRegion: null,
   setMapCenter: (mapCenter) => set({ mapCenter }),
+  setMapRegion: (mapRegion) =>
+    set({
+      mapRegion,
+      mapCenter: { latitude: mapRegion.latitude, longitude: mapRegion.longitude },
+    }),
   setContent: (tab, content) => set((s) => ({ content: { ...s.content, [tab]: content } })),
   setUserLocation: (userLocation) => set({ userLocation }),
   setArea: (area) => set({ area }),

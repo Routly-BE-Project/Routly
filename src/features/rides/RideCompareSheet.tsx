@@ -1,4 +1,5 @@
 import { ActivityIndicator, Modal, Pressable, ScrollView, StyleSheet, View } from 'react-native';
+import { usePathname } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { Chip } from '@/components/routly/Chip';
@@ -34,9 +35,11 @@ export const DEMO_NOTE = 'Fares are estimates; final price shown in the booking 
 export function RideCompareSheet() {
   const request = useRideStore((s) => s.request);
   const close = useRideStore((s) => s.close);
+  // Close mode (/assist) shows its own answer from the same store: never cover it.
+  const inCloseMode = usePathname() === '/assist';
   return (
     <Modal
-      visible={request !== null}
+      visible={request !== null && !inCloseMode}
       transparent
       animationType="slide"
       statusBarTranslucent
@@ -48,7 +51,7 @@ export function RideCompareSheet() {
         accessibilityRole="button"
         accessibilityLabel="Close"
       />
-      {request && <Panel onClose={close} />}
+      {request && !inCloseMode && <Panel onClose={close} />}
     </Modal>
   );
 }

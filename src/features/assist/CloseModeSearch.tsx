@@ -486,9 +486,11 @@ export function CloseModeSearch() {
   }, []);
 
   const startTyping = () => {
-    if (voice.listening) voice.toggle();
+    // Typing replaces anything half-heard: no stale transcript to append to.
+    voice.cancel();
     clearAnswer();
     reset();
+    setQuery('');
     setTyping(true);
   };
 

@@ -310,10 +310,23 @@ export function useVoiceInput({
     });
   }, [self]);
 
+  /** Stop listening and drop what was heard (no onDone), e.g. switching to typing. */
+  const cancel = useCallback(() => {
+    clearSilence();
+    finished.current = true;
+    transcript.current = '';
+    setStarting(false);
+    setListening(false);
+    if (sessionOwner === self) {
+      sessionOwner = null;
+      ExpoSpeechRecognitionModule.abort();
+    }
+  }, [self]);
+
   const toggle = useCallback(() => {
     if (listening) finish();
     else if (!starting) void start();
   }, [listening, starting, finish, start]);
 
-  return { listening, starting, toggle };
+  return { listening, starting, toggle, cancel };
 }

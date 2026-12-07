@@ -68,6 +68,14 @@ describe('keyword fallback parser: via / then', () => {
     });
   });
 
+  it('"X via Y" without "to"', async () => {
+    expect(await parse('Hinjewadi via Wakad')).toMatchObject({ to: 'Hinjewadi', stops: ['Wakad'] });
+  });
+
+  it('a bare place name (no via, no to) still returns null', async () => {
+    expect(await parse('Swargate')).toBeNull();
+  });
+
   it('no stops stays as before', async () => {
     const q = await parse('quickest way to Pune Station');
     expect(q).toMatchObject({ to: 'Pune Station', priority: 'fastest' });

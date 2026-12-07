@@ -53,6 +53,8 @@ export function createMockAiService(): AiService {
       const toMatch = /\b(?:get to|to)\s+(?:the\s+)?(.+?)[.?!]*$/i.exec(body);
       const homeMatch = /\b(?:take me|go|head)\s+home\b/i.test(body);
       let to = toMatch?.[1]?.trim() ?? (homeMatch ? 'home' : '');
+      // "Hinjewadi via Wakad": no "to", so what's left before "via" is the destination.
+      if (!to && via && body) to = body;
       // "Deccan then Swargate", "to FC Road then Deccan then Swargate": all but the last are stops.
       const parts = thenParts(to || body);
       if (parts.length > 1) {

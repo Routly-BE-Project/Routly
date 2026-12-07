@@ -2,7 +2,9 @@
  * Runs the AI Mode test phrases against the deployed `parse-trip` function
  * and prints each parse, latency and token usage.
  *
- *   ROUTLY_TEST_EMAIL=… ROUTLY_TEST_PASSWORD=… node --env-file=.env scripts/test-parse-trip.mts
+ *   ROUTLY_TEST_EMAIL=… ROUTLY_TEST_PASSWORD=… node --env-file=.env scripts/test-parse-trip.mts [phrase …]
+ *
+ * Phrases given on the command line replace the built-in list.
  *
  * Needs EXPO_PUBLIC_SUPABASE_URL / EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY (from
  * .env) and an email/password account (calls count toward its hourly limit
@@ -10,7 +12,7 @@
  */
 import { createClient } from '@supabase/supabase-js';
 
-const PHRASES = [
+const DEFAULT_PHRASES = [
   'sabse sasta way to Swargate',
   'metro se Hinjewadi jaana hai, no bus',
   'reach Pune station by 9',
@@ -19,6 +21,7 @@ const PHRASES = [
   'Kothrud to Viman Nagar least walking',
   'mala FC road la jaycha aahe',
 ];
+const PHRASES = process.argv.length > 2 ? process.argv.slice(2) : DEFAULT_PHRASES;
 
 /** claude-haiku-4-5, USD per million tokens (supabase/functions/parse-trip/config.ts). */
 const PRICE = { input: 1, output: 5 };

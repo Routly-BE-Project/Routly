@@ -22,6 +22,7 @@ import { StatusBar } from 'expo-status-bar';
 import * as WebBrowser from 'expo-web-browser';
 import { useEffect } from 'react';
 
+import { ChoiceSheet } from '@/components/routly/ChoiceSheet';
 import { useAuthListener } from '@/features/auth/hooks/useAuthListener';
 import { useAuthStore } from '@/store/authStore';
 import { colors } from '@/theme/tokens';
@@ -97,6 +98,7 @@ function RootLayout() {
           <Stack.Screen name="(auth)" />
         </Stack.Protected>
       </Stack>
+      {signedIn && <ChoiceSheet />}
     </>
   );
 }

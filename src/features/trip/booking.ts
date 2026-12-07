@@ -25,15 +25,23 @@ const providers: Record<BookingKind, { value: BookingProvider; label: string }[]
 const titles: Record<BookingKind, string> = {
   metro: 'Metro tickets',
   bus: 'Bus tickets',
-  cab: 'Book a cab with',
-  auto: 'Book an auto with',
-  bikeTaxi: 'Book a bike taxi with',
+  cab: 'Book a cab',
+  auto: 'Book an auto',
+  bikeTaxi: 'Book a bike taxi',
 };
+
+const CHOOSE_NOTE = 'Choose an app. You confirm the ride and pay there.';
 
 /** Redirects to the partner app/site (Home tickets grid, route step actions). */
 export async function book(kind: BookingKind, trip: BookingTrip = {}) {
   const options = providers[kind];
   const provider =
-    options.length === 1 ? (options[0]?.value ?? null) : await choose(titles[kind], options);
+    options.length === 1
+      ? (options[0]?.value ?? null)
+      : await choose(
+          titles[kind],
+          options.map((o) => ({ ...o, hint: `Opens the ${o.label} app` })),
+          CHOOSE_NOTE,
+        );
   if (provider && !(await openBooking(provider, trip))) showToast('Couldn’t open the partner app');
 }

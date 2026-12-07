@@ -1,5 +1,7 @@
 import { Alert, Platform } from 'react-native';
 
+import { useChoiceStore } from './choiceStore';
+
 /** Yes/no confirmation that also works on web (where Alert buttons are unsupported). */
 export function confirm(
   title: string,
@@ -25,21 +27,22 @@ export function confirm(
   });
 }
 
-/** Pick one of several options (native action alert; first option on web). */
+/**
+ * Pick one of several options in Routly's bottom sheet (ChoiceSheet); first option on web.
+ * Resolves null on Cancel or dismiss.
+ */
 export function choose<T extends string>(
   title: string,
-  options: readonly { value: T; label: string }[],
+  options: readonly { value: T; label: string; hint?: string }[],
+  message?: string,
 ): Promise<T | null> {
   if (Platform.OS === 'web') return Promise.resolve(options[0]?.value ?? null);
   return new Promise((resolve) => {
-    Alert.alert(
+    useChoiceStore.getState().open({
       title,
-      undefined,
-      [
-        ...options.map((o) => ({ text: o.label, onPress: () => resolve(o.value) })),
-        { text: 'Cancel', style: 'cancel' as const, onPress: () => resolve(null) },
-      ],
-      { cancelable: true, onDismiss: () => resolve(null) },
-    );
+      message,
+      options,
+      resolve: (v) => resolve(v as T | null),
+    });
   });
 }

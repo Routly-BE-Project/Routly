@@ -75,18 +75,20 @@ describe('hand-off links', () => {
     expect(p.copyDestination).toBe(false);
   });
 
-  it('Ola: web deep link only with an XAPP token; else store + copy', () => {
+  it('Ola: web deep link only with an XAPP token; else app launch + copy, store fallback', () => {
     expect(handoffPlan('ola', ride, { olaXappToken: 'tok' }).fallbackUrls[0]).toMatch(
       /^https:\/\/book\.olacabs\.com\/\?utm_source=tok&lat=18\.5074/,
     );
     expect(handoffPlan('ola', ride)).toEqual({
+      appUrl: 'olacabs://app/launch',
       fallbackUrls: ['https://play.google.com/store/apps/details?id=com.olacabs.customer'],
       copyDestination: true,
     });
   });
 
-  it('Rapido: store page + copy (no documented coordinate link)', () => {
+  it('Rapido: app launch + copy (no public coordinate link), store fallback', () => {
     expect(handoffPlan('rapido', ride)).toEqual({
+      appUrl: 'rapido://open',
       fallbackUrls: ['https://play.google.com/store/apps/details?id=com.rapido.passenger'],
       copyDestination: true,
     });
@@ -94,13 +96,15 @@ describe('hand-off links', () => {
 });
 
 describe('handOff', () => {
-  const deps = (canOpen: boolean, failing: string[] = []) => {
+  /** `installed`: which app links open (others reject, as Linking.openURL does). */
+  const deps = (installed: string[], failing: string[] = []) => {
     const opened: string[] = [];
     const copied: string[] = [];
     const toasts: string[] = [];
     const d: HandoffDeps = {
-      canOpenURL: async () => canOpen,
       openURL: async (url) => {
+        const appLink = !url.startsWith('https://');
+        if (appLink && !installed.some((i) => url.startsWith(i))) throw new Error('no handler');
         if (failing.some((f) => url.startsWith(f))) throw new Error('no handler');
         opened.push(url);
       },
@@ -110,21 +114,29 @@ describe('handOff', () => {
     return { d, opened, copied, toasts };
   };
 
-  it('Uber installed (canOpenURL true) → app link', async () => {
-    const { d, opened } = deps(true);
+  it('Uber installed → app link', async () => {
+    const { d, opened } = deps(['uber://']);
     expect(await handOff('uber', ride, d)).toBe('app_link');
     expect(opened[0]).toMatch(/^uber:\/\//);
   });
 
-  it('Uber not visible (canOpenURL false) → universal link, no clipboard', async () => {
-    const { d, opened, copied } = deps(false);
+  it('Uber not installed → universal link, no clipboard', async () => {
+    const { d, opened, copied } = deps([]);
     expect(await handOff('uber', ride, d)).toBe('web_link');
     expect(opened[0]).toMatch(/^https:\/\/m\.uber\.com/);
     expect(copied).toEqual([]);
   });
 
-  it('Rapido → destination copied, toast, store page', async () => {
-    const { d, opened, copied, toasts } = deps(false);
+  it('Rapido installed → destination copied, toast, app opened', async () => {
+    const { d, opened, copied, toasts } = deps(['rapido://']);
+    expect(await handOff('rapido', ride, d)).toBe('app_link');
+    expect(copied).toEqual(['Talegaon Dabhade']);
+    expect(toasts).toEqual(['Destination copied — paste in Rapido']);
+    expect(opened).toEqual(['rapido://open']);
+  });
+
+  it('Rapido not installed → destination copied, toast, store page', async () => {
+    const { d, opened, copied, toasts } = deps([]);
     expect(await handOff('rapido', ride, d)).toBe('store_copy');
     expect(copied).toEqual(['Talegaon Dabhade']);
     expect(toasts).toEqual(['Destination copied — paste in Rapido']);
@@ -132,7 +144,7 @@ describe('handOff', () => {
   });
 
   it('nothing opens → failed with a toast', async () => {
-    const { d, toasts } = deps(false, ['https://']);
+    const { d, toasts } = deps([], ['https://']);
     expect(await handOff('rapido', ride, d)).toBe('failed');
     expect(toasts.at(-1)).toBe('Couldn’t open Rapido');
   });

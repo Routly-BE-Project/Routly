@@ -105,7 +105,7 @@ export interface RideTrip {
 }
 
 export interface HandoffPlan {
-  /** Tried first, only if Linking.canOpenURL says the app can take it. */
+  /** Tried first; skipped when no installed app handles it. */
   appUrl?: string;
   /** Opened when there's no appUrl or it can't be opened (in order). */
   fallbackUrls: string[];
@@ -127,12 +127,19 @@ export const PLAY_STORE: Record<RideProvider, string> = {
   rapido: 'https://play.google.com/store/apps/details?id=com.rapido.passenger',
 };
 
+/** The apps' own launch links (registered in their manifests; they take no trip). */
+export const APP_LAUNCH: Partial<Record<RideProvider, string>> = {
+  ola: 'olacabs://app/launch',
+  rapido: 'rapido://open',
+};
+
 /**
  * How to hand the trip to each provider. Only documented link formats carry the trip:
  * - Uber: `uber://?action=setPickup…` (app), else the m.uber.com universal link.
  * - Ola: the book.olacabs.com web deep link, which needs an Ola XAPP token.
- * - Rapido (and Ola without a token): no documented link takes coordinates, so the
- *   store page opens ("Open" when installed) and the destination goes to the clipboard.
+ * - Rapido (and Ola without a token): no public link takes coordinates, so the app's own
+ *   launch link opens it (checked on device: Ola lands on "Enter destination", Rapido on
+ *   its home) with the destination on the clipboard; the store page when not installed.
  */
 export function handoffPlan(
   provider: RideProvider,
@@ -170,5 +177,9 @@ export function handoffPlan(
       copyDestination: false,
     };
   }
-  return { fallbackUrls: [PLAY_STORE[provider]], copyDestination: true };
+  return {
+    appUrl: APP_LAUNCH[provider],
+    fallbackUrls: [PLAY_STORE[provider]],
+    copyDestination: true,
+  };
 }

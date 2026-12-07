@@ -24,6 +24,8 @@ const modes = (v: unknown): Mode[] | undefined => {
   return list.length ? list : undefined;
 };
 
+const RIDE_CLASSES = ['auto', 'bike', 'cab'] as const;
+
 /** At most this many stops are planned. */
 const MAX_STOPS = 3;
 
@@ -55,6 +57,9 @@ export function toQuery(raw: unknown): AiQuery | null {
     from: str(q.from),
     to,
     stops: stopNames(q.stops),
+    // Older deployments send no intent: a route, as before.
+    intent: q.intent === 'book_ride' ? 'bookRide' : undefined,
+    rideClass: q.intent === 'book_ride' ? RIDE_CLASSES.find((c) => c === q.vehicle) : undefined,
     priority: PRIORITIES.find((p) => p === q.priority),
     modes: filter.include || filter.exclude ? filter : undefined,
     departAt: str(q.departAt),

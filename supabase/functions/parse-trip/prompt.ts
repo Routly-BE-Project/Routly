@@ -3,6 +3,8 @@ import type Anthropic from 'npm:@anthropic-ai/sdk@0.132.1';
 export const MODES = ['walk', 'metro', 'bus', 'auto', 'cab', 'bike', 'cycle', 'train'] as const;
 export const PRIORITIES = ['fastest', 'cheapest', 'walking', 'transfers'] as const;
 
+export const RIDE_CLASSES = ['auto', 'bike', 'cab'] as const;
+
 export const TOOL_NAME = 'plan_trip';
 
 /** The structured result. Every field is optional; the server validates it. */
@@ -14,6 +16,21 @@ export const planTripTool: Anthropic.Tool = {
   input_schema: {
     type: 'object',
     properties: {
+      intent: {
+        type: 'string',
+        enum: ['plan_route', 'book_ride'],
+        description:
+          'book_ride when the rider wants to book or call a ride ("book an auto", "rickshaw ' +
+          'bulao", "cab chahiye to X", "book rickshaw cheapest near me to Talegaon"); otherwise ' +
+          'plan_route (the default; omit it).',
+      },
+      vehicle: {
+        type: 'string',
+        enum: [...RIDE_CLASSES],
+        description:
+          'With book_ride: auto (rickshaw, riksha, auto), bike (bike taxi, Rapido bike, moto) or ' +
+          'cab (cab, taxi, car, Uber, Ola). Omit for plan_route.',
+      },
       from: {
         type: 'string',
         description:
@@ -103,6 +120,11 @@ Stops: places to pass through on the way, in order, go in \`stops\` (max 3); the
 - "स्वारगेट से होते हुए हडपसर" → stops [Swargate, Pune], to "Hadapsar, Pune"
 - "Kothrud to Viman Nagar via Koregaon Park" → from "Kothrud, Pune", stops [Koregaon Park, Pune], to "Viman Nagar, Pune"
 A plain "X to Y" or "X se Y" has an origin and no stops.
+
+Booking a ride: "book", "bulao", "chahiye", "call a cab" with a vehicle means intent book_ride with \`vehicle\` (auto, bike or cab) and the destination in \`to\`; "near me" is the pickup (their current location), never a place. Priority still applies: cheapest or fastest.
+- "book rickshaw cheapest near me to Talegaon" → intent book_ride, vehicle auto, priority cheapest, to "Talegaon Dabhade, Pune"
+- "Hinjewadi ke liye cab bulao" → intent book_ride, vehicle cab, to "Hinjewadi, Pune"
+- "auto se Swargate jaana hai" (no booking word) → plan_route with modes include [auto], not book_ride.
 
 Origin: set \`from\` only when the rider names a starting point ("X to Y", "X se Y", "from X", "X pasun"). "sabse sasta way to Swargate" and "mala FC road la jaycha aahe" have no \`from\`.
 

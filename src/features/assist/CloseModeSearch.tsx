@@ -50,6 +50,8 @@ const TOP = 3;
 
 export const OFFLINE_TEXT = 'No internet connection. Routly needs it to find routes.';
 export const SAVED_PLACE_TEXT = 'Unlock to use your saved places';
+/** Ride booking opens another app: never from the lock screen. */
+export const BOOK_RIDE_TEXT = 'Unlock to compare Uber, Ola and Rapido';
 export const PLACES_TIMEOUT_TEXT = 'Couldn’t find that place.';
 export const DETAILS_TIMEOUT_TEXT = 'Couldn’t load that place.';
 export const ROUTES_TIMEOUT_TEXT = 'Routes are taking too long.';
@@ -229,6 +231,12 @@ export function CloseModeSearch() {
     switch (o.kind) {
       case 'savedPlace':
         setStop({ text: SAVED_PLACE_TEXT, target: { kind: 'aiMode', text: transcript } });
+        return;
+      case 'bookRide':
+        setStop({
+          text: `${BOOK_RIDE_TEXT} to ${o.query.to}`,
+          target: { kind: 'bookRide', query: o.query, text: transcript },
+        });
         return;
       case 'placesTimeout':
         setStop({ text: PLACES_TIMEOUT_TEXT, target: { kind: 'aiMode', text: transcript } });

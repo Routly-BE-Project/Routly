@@ -6,6 +6,7 @@ import { useRoutlyPrefs } from '@/store/routlyPrefsStore';
 
 import { useMapStore } from '../map/mapStore';
 import { currentSavedPlaces, isSet } from '../places/savedPlaces';
+import { openRideBooking } from '../rides/openRideBooking';
 import { openRoutes } from '../routes/openRoutes';
 import { showToast } from '../shell/shellStore';
 
@@ -84,11 +85,15 @@ export async function aiModeBlocker(): Promise<AiBlocker | null> {
   return null;
 }
 
-/** Free text → parse → Routes, or a clarify question (null when it planned or failed). */
+/** Free text → parse → Routes (or ride booking), or a clarify question (null when done). */
 export async function runAiQuery(text: string): Promise<AiClarify | null> {
   const query = await parseAiText(text);
   if (!query) {
     showToast('Try “Quickest way to Pune Station”');
+    return null;
+  }
+  if (query.intent === 'bookRide' && query.to) {
+    openRideBooking({ ...query, to: query.to }, text, 'ai_mode');
     return null;
   }
   if (query.to) {

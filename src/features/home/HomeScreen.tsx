@@ -15,6 +15,8 @@ import { book } from '../trip/booking';
 import { DirectionsCard } from '../trip/DirectionsCard';
 import { useTripStore } from '../trip/tripStore';
 
+import { openRideBooking, parseRideParam } from '../rides/openRideBooking';
+
 import { applyAiQuery, runAiQuery, type AiClarify } from './aiMode';
 import { AiModeCard } from './components/AiModeCard';
 import { HindiSpeechTip } from './components/HindiSpeechTip';
@@ -37,7 +39,7 @@ export function HomeScreen() {
   const [aiText, setAiText] = useState('');
   const voiceOn = prefs?.voiceForAiMode ?? true;
   /** Close mode's "Open Routly" (saved place / no match): the request, ready to send. */
-  const { ai: aiPrefill } = useLocalSearchParams<{ ai?: string }>();
+  const { ai: aiPrefill, ride: rideParam } = useLocalSearchParams<{ ai?: string; ride?: string }>();
   const setSheetIndex = sheet.setIndex;
 
   const [prefilled, setPrefilled] = useState<string | undefined>();
@@ -53,6 +55,14 @@ export function HomeScreen() {
     setSheetIndex(SHEET_FULL);
     router.setParams({ ai: undefined });
   }, [aiPrefill, setSheetIndex]);
+
+  // Close mode's ride booking ("book an auto to …"), after unlocking: compare here.
+  useEffect(() => {
+    if (!rideParam) return;
+    router.setParams({ ride: undefined });
+    const ride = parseRideParam(rideParam);
+    if (ride) openRideBooking({ ...ride, source: 'keywords' }, ride.text, 'close_mode');
+  }, [rideParam]);
 
   // Search button on History / Profile lands here.
   useEffect(() => {

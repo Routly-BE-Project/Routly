@@ -211,6 +211,13 @@ export interface AiQuery {
   clarifyOptions?: string[];
   /** Intermediate stops, in order ("via Deccan", "pehle X phir Y"); at most 3. */
   stops?: string[];
+  /**
+   * 'bookRide': "book an auto cheapest to Talegaon" → compare ride apps and hand off
+   * (no route planning). Absent = plan a route.
+   */
+  intent?: 'bookRide';
+  /** For bookRide: auto / bike (taxi) / cab. */
+  rideClass?: 'auto' | 'bike' | 'cab';
   /** Which parser produced it ('keywords' = the offline fallback). */
   source: 'llm' | 'keywords';
 }

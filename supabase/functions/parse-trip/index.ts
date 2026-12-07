@@ -8,6 +8,7 @@ import { llmConfig, MAX_SAVED_PLACES, MAX_STOPS, MAX_TEXT_LENGTH } from './confi
 import {
   MODES,
   PRIORITIES,
+  RIDE_CLASSES,
   planTripTool,
   SYSTEM_PROMPT,
   TOOL_NAME,
@@ -29,6 +30,9 @@ interface TripQuery {
   arriveBy?: string;
   clarify?: string;
   clarifyOptions?: string[];
+  /** Only for ride booking ("book an auto to X"); absent = plan a route. */
+  intent?: 'book_ride';
+  vehicle?: (typeof RIDE_CLASSES)[number];
 }
 
 interface RequestBody {
@@ -158,6 +162,13 @@ function normalise(input: unknown, nowMs: number, body: RequestBody): TripQuery 
     departAt: futureIso(i.departAt, nowMs),
     arriveBy: futureIso(i.arriveBy, nowMs),
   };
+  // Ride booking needs a vehicle class; without one it stays an ordinary route.
+  const vehicle = RIDE_CLASSES.find((c) => c === i.vehicle);
+  if (i.intent === 'book_ride' && vehicle) {
+    q.intent = 'book_ride';
+    q.vehicle = vehicle;
+    q.stops = undefined;
+  }
   if (!to) {
     q.clarify = str(i.clarify, 200) ?? 'Where do you want to go?';
     const options = Array.isArray(i.clarifyOptions)

@@ -103,6 +103,8 @@ export type PlaceOutcome =
 export type CloseModeOutcome =
   | PlaceOutcome
   | { kind: 'noParse' }
+  /** "book an auto to …": the ride hand-off needs the phone unlocked (like saved places). */
+  | { kind: 'bookRide'; query: AiQuery & { to: string } }
   | { kind: 'clarify'; question: string; options: string[]; query: AiQuery };
 
 /** The one-line notice when the rider named an origin close mode doesn't use. */
@@ -216,6 +218,10 @@ export async function askCloseMode(
   signal?: AbortSignal,
 ): Promise<CloseModeOutcome> {
   const query = await parseWithin(text, deps, signal);
+  if (query?.intent === 'bookRide' && query.to) {
+    // A saved place can't be used here either; unlocking covers both.
+    return { kind: 'bookRide', query: { ...query, to: query.to } };
+  }
   if (query?.stops?.some(isSavedPlaceName)) return { kind: 'savedPlace' };
   if (!query?.to) {
     if (mentionsSavedPlace(text)) return { kind: 'savedPlace' };

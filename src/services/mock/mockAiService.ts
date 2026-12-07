@@ -31,6 +31,21 @@ const viaParts = (text: string) => {
 };
 
 const MAX_STOPS = 3;
+
+/** "book …", "… bulao", "auto chahiye": a ride to book rather than a route to plan. */
+const BOOK = /\b(book|bulao|bula do|mangao|chahiye|call (?:an? )?(?:auto|cab|taxi|bike))\b/i;
+const RIDE_WORDS: [RegExp, 'auto' | 'bike' | 'cab'][] = [
+  [/\b(rickshaw|riksha|rikshaw|rickshaws|auto)\b/i, 'auto'],
+  [/\b(bike taxi|bike|moto|rapido bike)\b/i, 'bike'],
+  [/\b(cab|taxi|car|uber|ola)\b/i, 'cab'],
+];
+
+/** Booking intent + ride class, or null for an ordinary route request. */
+export function rideIntent(text: string): { rideClass: 'auto' | 'bike' | 'cab' } | null {
+  if (!BOOK.test(text)) return null;
+  const rideClass = RIDE_WORDS.find(([re]) => re.test(text))?.[1];
+  return rideClass ? { rideClass } : null;
+}
 const clean = (s: string) => titleCase(s.replace(/[.?!]+$/, '').trim());
 
 /**
@@ -43,6 +58,19 @@ export function createMockAiService(): AiService {
   return {
     async parseQuery(text) {
       const priority = priorityPatterns.find(([re]) => re.test(text))?.[1];
+      const ride = rideIntent(text);
+      if (ride) {
+        // "book rickshaw cheapest near me to Talegaon": the destination after "to".
+        const dest = /\bto\s+(?:the\s+)?(.+?)[.?!]*$/i.exec(text.trim())?.[1]?.trim();
+        if (!dest) return null;
+        return {
+          to: titleCase(dest),
+          priority,
+          intent: 'bookRide',
+          rideClass: ride.rideClass,
+          source: 'keywords',
+        };
+      }
       let body = text.trim();
       let stops: string[] = [];
       const via = viaParts(body);

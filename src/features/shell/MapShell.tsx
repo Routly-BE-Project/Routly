@@ -33,6 +33,7 @@ import { useFuelStore } from '../fuel/fuelStore';
 import { useFuelSearch } from '../fuel/useFuelSearch';
 import { PlaceInfoSheet } from '../placeInfo/PlaceInfoSheet';
 import { openPlaceInfo } from '../placeInfo/placeInfoStore';
+import { RideCompareSheet } from '../rides/RideCompareSheet';
 
 import { tabFromPath, tabInfo, type TabName } from './tabs';
 import { Toast } from './Toast';
@@ -218,6 +219,8 @@ export function MapShell({ children }: { children: ReactNode }) {
       <Toast />
       {/* "About this place" (Place Details), over every tab. */}
       <PlaceInfoSheet />
+      {/* AI ride booking assistant (estimates + hand-off), over every tab. */}
+      <RideCompareSheet />
     </GestureHandlerRootView>
   );
 }

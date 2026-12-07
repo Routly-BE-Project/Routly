@@ -235,7 +235,7 @@ export interface SearchTile {
  * is fixed (not centred on the map), so panning back and forth reuses the cached squares.
  */
 export const TILE_SIZES = [0.02, 0.04, 0.08, 0.16, 0.32];
-export const MAX_TILES = 9;
+export const MAX_TILES = 16;
 
 export function tilesForRegion(region: MapRegion, max = MAX_TILES): SearchTile[] {
   const south = region.latitude - region.latitudeDelta / 2;

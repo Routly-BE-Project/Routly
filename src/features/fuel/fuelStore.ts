@@ -16,9 +16,9 @@ import { useVehicleStore } from '../vehicles/vehicleStore';
 /** Map-move searches wait this long after the map stops. */
 export const SEARCH_DEBOUNCE_MS = 400;
 /** Squares searched at once (the rest queue behind them). */
-const CONCURRENCY = 4;
+const CONCURRENCY = 6;
 /** Most markers on the map at once (nearest the centre); keeps panning smooth. */
-export const MAX_MARKERS = 200;
+export const MAX_MARKERS = 250;
 
 type Status = 'idle' | 'loading' | 'error';
 

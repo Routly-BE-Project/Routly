@@ -13,6 +13,11 @@ export async function bookWith(provider: RideProvider): Promise<HandoffMethod | 
   const { request, status, pickup } = useRideStore.getState();
   if (!request || status.kind !== 'ready') return null;
   const { destination, trip, comparison } = status;
+  // The vehicle actually handed off (with `any`, the class of that provider's row); the
+  // ride_handoffs column accepts auto / bike / cab only.
+  const rideClass =
+    comparison.estimates.find((e) => e.provider === provider)?.rideClass ??
+    (request.rideClass === 'any' ? 'auto' : request.rideClass);
   const method = await handOff(
     provider,
     { pickup, drop: { ...destination.location, name: destination.name } },
@@ -31,11 +36,12 @@ export async function bookWith(provider: RideProvider): Promise<HandoffMethod | 
       min: e.min,
       max: e.max,
       pickup_min: e.pickupMin,
+      ride_class: e.rideClass,
     })),
     recommended: comparison.recommended?.provider ?? null,
     provider,
     method,
-    ride_class: request.rideClass,
+    ride_class: rideClass,
     priority: request.priority,
     distance_km: trip.distanceKm,
     duration_min: trip.durationMin,

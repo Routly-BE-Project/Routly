@@ -33,15 +33,18 @@ const viaParts = (text: string) => {
 const MAX_STOPS = 3;
 
 /** "book …", "… bulao", "auto chahiye": a ride to book rather than a route to plan. */
-const BOOK = /\b(book|bulao|bula do|mangao|chahiye|call (?:an? )?(?:auto|cab|taxi|bike))\b/i;
-const RIDE_WORDS: [RegExp, 'auto' | 'bike' | 'cab'][] = [
+const BOOK = /\b(book|bulao|bula do|mangao|chahiye|call (?:an? )?(?:auto|cab|taxi|bike|ride))\b/i;
+type RideWord = 'auto' | 'bike' | 'cab' | 'any';
+/** First match wins: a named vehicle, else "ride" (no vehicle) compares every class. */
+const RIDE_WORDS: [RegExp, RideWord][] = [
   [/\b(rickshaw|riksha|rikshaw|rickshaws|auto)\b/i, 'auto'],
-  [/\b(bike taxi|bike|moto|rapido bike)\b/i, 'bike'],
+  [/\b(bike taxi|bike|moto|rapido bike|two[- ]?wheeler|2[- ]?wheeler)\b/i, 'bike'],
   [/\b(cab|taxi|car|uber|ola)\b/i, 'cab'],
+  [/\b(ride|rides|gaadi|gadi)\b/i, 'any'],
 ];
 
 /** Booking intent + ride class, or null for an ordinary route request. */
-export function rideIntent(text: string): { rideClass: 'auto' | 'bike' | 'cab' } | null {
+export function rideIntent(text: string): { rideClass: RideWord } | null {
   if (!BOOK.test(text)) return null;
   const rideClass = RIDE_WORDS.find(([re]) => re.test(text))?.[1];
   return rideClass ? { rideClass } : null;

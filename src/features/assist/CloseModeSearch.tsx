@@ -567,7 +567,10 @@ export function CloseModeSearch() {
         <HandoffView
           label={handoff.wasLocked ? 'After unlock' : 'Booking hand-off'}
           providerName={estimate?.name ?? handoff.provider}
-          rideClass={rideRequest.rideClass}
+          rideClass={
+            estimate?.rideClass ??
+            (rideRequest.rideClass === 'any' ? 'auto' : rideRequest.rideClass)
+          }
           destination={placeLabel(rideReady.destination)}
           copyDestination={plan.copyDestination}
           error={handoff.error}

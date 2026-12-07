@@ -8,7 +8,7 @@ import {
 } from '@/services/google/googleRideDistance';
 import {
   compareRides,
-  type RideClass,
+  type RideChoice,
   type RideComparison,
   type RidePriority,
 } from '@/services/rideCompare';
@@ -24,7 +24,7 @@ export interface RideRequest {
   text: string;
   /** Destination as parsed ("Talegaon"). */
   to: string;
-  rideClass: RideClass;
+  rideClass: RideChoice;
   priority: RidePriority;
   source: RideSource;
 }
@@ -43,7 +43,7 @@ interface RideState {
   /** `destination`: already resolved (close mode picks the place itself). */
   open: (request: RideRequest, destination?: Place) => Promise<void>;
   /** Auto / Bike / Cab switch in the sheet. */
-  setClass: (rideClass: RideClass) => Promise<void>;
+  setClass: (rideClass: RideChoice) => Promise<void>;
   setPriority: (priority: RidePriority) => void;
   close: () => void;
 }
@@ -75,7 +75,13 @@ export const useRideStore = create<RideState>()((set, get) => {
         return;
       }
       const trip = hasGoogleMapsKey
-        ? await rideDistance(pickup, place.location, request.rideClass, { signal: mine.signal })
+        ? await rideDistance(
+            pickup,
+            place.location,
+            // Any vehicle: the road (car) distance stands for every class.
+            request.rideClass === 'any' ? 'cab' : request.rideClass,
+            { signal: mine.signal },
+          )
         : approximateRide(pickup, place.location);
       if (mine.signal.aborted) return;
       set({

@@ -9,8 +9,10 @@ import { PrimaryButton } from '@/components/routly/PrimaryButton';
 import { RText } from '@/components/routly/RText';
 import {
   estimateText,
+  RIDE_CLASSES,
+  rideChoiceLabel,
   rideClassLabel,
-  type RideClass,
+  type RideChoice,
   type RideEstimate,
   type RidePriority,
 } from '@/services/rideCompare';
@@ -19,7 +21,11 @@ import { colors, fonts, radius } from '@/theme/routly';
 import { bookWith } from './handoff';
 import { useRideStore } from './rideStore';
 
-const CLASSES: RideClass[] = ['auto', 'bike', 'cab'];
+/** "Any vehicle" first: compares bike, auto and cab together. */
+const CLASSES: RideChoice[] = ['any', ...RIDE_CLASSES];
+
+/** "Rapido Bike taxi": every row says which vehicle it is. */
+const rowTitle = (e: RideEstimate) => `${e.name} ${rideClassLabel[e.rideClass]}`;
 const PRIORITIES: { value: RidePriority; label: string }[] = [
   { value: 'cheapest', label: 'Cheapest' },
   { value: 'fastest', label: 'Fastest pickup' },
@@ -61,7 +67,8 @@ function Panel({ onClose }: { onClose: () => void }) {
   const request = useRideStore((s) => s.request)!;
   const status = useRideStore((s) => s.status);
   const { setClass, setPriority } = useRideStore.getState();
-  const label = rideClassLabel[request.rideClass].toLowerCase();
+  const label =
+    request.rideClass === 'any' ? 'ride' : rideClassLabel[request.rideClass].toLowerCase();
   const to = status.kind === 'ready' ? status.destination.name : request.to;
 
   return (
@@ -95,7 +102,7 @@ function Panel({ onClose }: { onClose: () => void }) {
           {CLASSES.map((c) => (
             <Chip
               key={c}
-              label={rideClassLabel[c]}
+              label={rideChoiceLabel[c]}
               height={36}
               selected={request.rideClass === c}
               onPress={() => void setClass(c)}
@@ -158,8 +165,8 @@ function Recommended({ estimate, reason }: { estimate: RideEstimate; reason: str
         RECOMMENDED
       </RText>
       <View style={styles.rowBetween}>
-        <RText variant="cardTitle" size={18}>
-          {estimate.name}
+        <RText variant="cardTitle" size={18} style={styles.flex}>
+          {rowTitle(estimate)}
         </RText>
         <RText variant="body" family={fonts.extrabold}>
           {estimateText(estimate)}
@@ -179,7 +186,7 @@ function Other({ estimate }: { estimate: RideEstimate }) {
   return (
     <View style={styles.other}>
       <View style={styles.flex}>
-        <RText variant="body">{estimate.name}</RText>
+        <RText variant="body">{rowTitle(estimate)}</RText>
         <RText variant="caption">{`${estimateText(estimate)} · pickup ~${estimate.pickupMin} min (typical)`}</RText>
       </View>
       <PressableBox

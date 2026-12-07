@@ -6,7 +6,9 @@ import { PressableBox } from '@/components/routly/PressableBox';
 import { routeCost, shortLegLabel } from '@/components/routly/routeFormat';
 import type { Place, Priority, RankedRoute } from '@/services';
 import {
+  rideChoiceLabel,
   rideClassLabel,
+  type RideChoice,
   type RideClass,
   type RideEstimate,
   type RidePriority,
@@ -250,7 +252,7 @@ export function RideAnswer({
   to: string;
   destination: Place;
   trip: RideDistance;
-  rideClass: RideClass;
+  rideClass: RideChoice;
   priority: RidePriority;
   /** Ranked by `priority` (compareRides). */
   estimates: RideEstimate[];
@@ -262,7 +264,7 @@ export function RideAnswer({
   const best = estimates.find((e) => e.provider === picked) ?? estimates[0]!;
   const isTop = best === estimates[0];
   const n = estimates.length;
-  const cls = rideClassLabel[rideClass];
+  const cls = (e: RideEstimate) => rideClassLabel[e.rideClass];
   const subtitle =
     n === 1
       ? 'Only option for this ride'
@@ -278,7 +280,7 @@ export function RideAnswer({
       <TripBox
         to={placeLabel(destination)}
         chips={[
-          { label: cls, accent: true },
+          { label: rideChoiceLabel[rideClass], accent: true },
           { label: `${trip.distanceKm.toFixed(1)} km` },
           { label: `~${Math.round(trip.durationMin)} min` },
           { label: `Priority: ${priority === 'cheapest' ? 'Cheapest' : 'Fastest pickup'}` },
@@ -286,12 +288,12 @@ export function RideAnswer({
       />
       <BestPickCard
         subtitle={subtitle}
-        title={`${best.name} ${cls}`}
+        title={`${best.name} ${cls(best)}`}
         value={fareText(best)}
         reason={rideReason(best, isTop, priority)}
         button={`Book with ${best.name}`}
         onPress={() => onBook(best.provider)}
-        accessibilityLabel={`Best pick: ${best.name} ${cls}, estimated ${fareText(best)}. Book with ${best.name}`}
+        accessibilityLabel={`Best pick: ${best.name} ${cls(best)}, estimated ${fareText(best)}. Book with ${best.name}`}
       />
       <View style={styles.alts}>
         {estimates
@@ -300,11 +302,11 @@ export function RideAnswer({
             <AltRow
               key={e.provider}
               index={i}
-              title={`${e.name} ${cls}`}
+              title={`${e.name} ${cls(e)}`}
               detail={`pickup ~${e.pickupMin} min`}
               value={fareText(e)}
               onPress={() => onPick(e.provider)}
-              accessibilityLabel={`${e.name} ${cls}, pickup about ${e.pickupMin} minutes, estimated ${fareText(e)}. Make best pick`}
+              accessibilityLabel={`${e.name} ${cls(e)}, pickup about ${e.pickupMin} minutes, estimated ${fareText(e)}. Make best pick`}
             />
           ))}
       </View>

@@ -217,7 +217,8 @@ export interface AiQuery {
    */
   intent?: 'bookRide';
   /** For bookRide: auto / bike (taxi) / cab. */
-  rideClass?: 'auto' | 'bike' | 'cab';
+  /** `any`: no vehicle named ("cheapest ride"): every class is compared. */
+  rideClass?: 'auto' | 'bike' | 'cab' | 'any';
   /** Which parser produced it ('keywords' = the offline fallback). */
   source: 'llm' | 'keywords';
 }

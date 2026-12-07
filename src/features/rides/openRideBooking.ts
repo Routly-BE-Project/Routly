@@ -25,7 +25,10 @@ export function parseRideParam(
       text: typeof v.text === 'string' ? v.text : v.to,
       priority:
         v.priority === 'fastest' ? 'fastest' : v.priority === 'cheapest' ? 'cheapest' : undefined,
-      rideClass: v.rideClass === 'bike' || v.rideClass === 'cab' ? v.rideClass : 'auto',
+      rideClass:
+        v.rideClass === 'bike' || v.rideClass === 'cab' || v.rideClass === 'any'
+          ? v.rideClass
+          : 'auto',
     };
   } catch {
     return null;

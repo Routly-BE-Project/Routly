@@ -9,6 +9,12 @@ import type { LatLng } from './types';
 
 export type { RideClass, RideProvider } from '@/constants/rideFares';
 
+/** A vehicle class, or `any`: no vehicle named ("cheapest ride"), so every class competes. */
+export type RideChoice = RideClass | 'any';
+
+/** Every class, in the order the sheet's chips show them. */
+export const RIDE_CLASSES: RideClass[] = ['bike', 'auto', 'cab'];
+
 /** What the rider asked to optimise. Anything else ranks by price. */
 export type RidePriority = 'cheapest' | 'fastest';
 
@@ -18,9 +24,17 @@ export const rideClassLabel: Record<RideClass, string> = {
   cab: 'Cab',
 };
 
+/** Chip / title label per choice ("Any vehicle"). */
+export const rideChoiceLabel: Record<RideChoice, string> = {
+  ...rideClassLabel,
+  any: 'Any vehicle',
+};
+
 export interface RideEstimate {
   provider: RideProvider;
   name: string;
+  /** The vehicle this estimate is for (with `any`, each provider's best class). */
+  rideClass: RideClass;
   /** Estimated fare range, ₹ (never a live price). */
   min: number;
   max: number;
@@ -44,53 +58,75 @@ export const estimateText = (e: Pick<RideEstimate, 'min' | 'max'>) =>
   e.min === e.max ? `Estimated ₹${e.min}` : `Estimated ₹${e.min}–₹${e.max}`;
 
 /**
- * Per-provider fare estimates for one trip and class, ranked by `priority` (cheapest: lower
- * estimate first; fastest: shorter typical pickup, then price), with a one-line reason.
+ * Per-provider fare estimates for one trip, ranked by `priority` (cheapest: lower estimate
+ * first; fastest: shorter typical pickup, then price), with a one-line reason. With `any`,
+ * every class competes and each provider shows its best one (so Rapido Bike can win
+ * "cheapest ride"); still one estimate per provider.
  */
 export function compareRides(
   trip: { distanceKm: number; durationMin: number },
-  rideClass: RideClass,
+  choice: RideChoice,
   priority: RidePriority,
   cfg = rideFareConfig,
 ): RideComparison {
+  const byPrice = (a: RideEstimate, b: RideEstimate) => a.min - b.min || a.max - b.max;
+  const rank =
+    priority === 'fastest'
+      ? (a: RideEstimate, b: RideEstimate) => a.pickupMin - b.pickupMin || byPrice(a, b)
+      : byPrice;
+  const classes = choice === 'any' ? RIDE_CLASSES : [choice];
   const estimates: RideEstimate[] = (Object.keys(cfg.providers) as RideProvider[]).flatMap(
     (provider) => {
       const p = cfg.providers[provider];
-      const rates = p.rates[rideClass];
-      if (!rates) return [];
-      const fare = fareOf(rates, trip.distanceKm, trip.durationMin);
-      return [
-        {
-          provider,
-          name: p.name,
-          min: Math.round(fare * cfg.rangeLow),
-          max: Math.round(fare * cfg.rangeHigh),
-          pickupMin: p.typicalPickupMin[rideClass] ?? 10,
-        },
-      ];
+      const offered = classes.flatMap((rideClass): RideEstimate[] => {
+        const rates = p.rates[rideClass];
+        if (!rates) return [];
+        const fare = fareOf(rates, trip.distanceKm, trip.durationMin);
+        return [
+          {
+            provider,
+            name: p.name,
+            rideClass,
+            min: Math.round(fare * cfg.rangeLow),
+            max: Math.round(fare * cfg.rangeHigh),
+            pickupMin: p.typicalPickupMin[rideClass] ?? 10,
+          },
+        ];
+      });
+      const best = offered.sort(rank)[0];
+      return best ? [best] : [];
     },
   );
-  const byPrice = (a: RideEstimate, b: RideEstimate) => a.min - b.min || a.max - b.max;
-  estimates.sort(
-    priority === 'fastest' ? (a, b) => a.pickupMin - b.pickupMin || byPrice(a, b) : byPrice,
-  );
+  estimates.sort(rank);
   const best = estimates[0] ?? null;
-  const name = rideClassLabel[rideClass].toLowerCase();
-  const label = `${/^[aeiou]/.test(name) ? 'an' : 'a'} ${name}`;
-  let reason = '';
-  if (best && estimates.length === 1) {
-    reason = `${best.name} is the only one here offering ${label}.`;
-  } else if (best && priority === 'fastest') {
-    reason = `${best.name} usually has the shortest pickup wait for ${label} (~${best.pickupMin} min, typical, not live).`;
-  } else if (best) {
-    const next = estimates[1];
-    const saving = next ? next.min - best.min : 0;
-    reason =
-      saving > 0
-        ? `${best.name} has the lowest estimated fare for ${label}, about ₹${saving} less than ${next!.name}.`
-        : `${best.name} has the lowest estimated fare for ${label}.`;
+  return {
+    estimates,
+    recommended: best,
+    reason: best ? reasonFor(estimates, choice, priority) : '',
+  };
+}
+
+const withArticle = (s: string) => `${/^[aeiou]/i.test(s) ? 'an' : 'a'} ${s}`;
+/** "Rapido bike taxi" (with `any`, where the class differs per row) or just "Rapido". */
+const rowName = (e: RideEstimate, choice: RideChoice) =>
+  choice === 'any' ? `${e.name} ${rideClassLabel[e.rideClass].toLowerCase()}` : e.name;
+
+function reasonFor(estimates: RideEstimate[], choice: RideChoice, priority: RidePriority) {
+  const best = estimates[0]!;
+  const label =
+    choice === 'any'
+      ? 'any ride (bike, auto and cab compared)'
+      : withArticle(rideClassLabel[choice].toLowerCase());
+  const bestName = rowName(best, choice);
+  if (estimates.length === 1) return `${bestName} is the only one here offering ${label}.`;
+  if (priority === 'fastest') {
+    return `${bestName} usually has the shortest pickup wait for ${label} (~${best.pickupMin} min, typical, not live).`;
   }
-  return { estimates, recommended: best, reason };
+  const next = estimates[1]!;
+  const saving = next.min - best.min;
+  return saving > 0
+    ? `${bestName} has the lowest estimated fare for ${label}, about ₹${saving} less than ${rowName(next, choice)}.`
+    : `${bestName} has the lowest estimated fare for ${label}.`;
 }
 
 /** Road distance unknown: straight line × this, at this average speed. */

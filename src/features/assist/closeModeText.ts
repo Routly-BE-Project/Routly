@@ -1,7 +1,7 @@
 import type { Place, Priority } from '@/services';
 import {
   rideClassLabel,
-  type RideClass,
+  type RideChoice,
   type RideEstimate,
   type RidePriority,
 } from '@/services/rideCompare';
@@ -25,8 +25,8 @@ const ridePriorityWord: Record<RidePriority, string> = {
   fastest: 'fastest-pickup',
 };
 
-export const rideTitle = (priority: RidePriority, rideClass: RideClass, to: string) =>
-  `Here’s your ${ridePriorityWord[priority]} ${rideClassLabel[rideClass].toLowerCase()} to ${to}`;
+export const rideTitle = (priority: RidePriority, choice: RideChoice, to: string) =>
+  `Here’s your ${ridePriorityWord[priority]} ${choice === 'any' ? 'ride' : rideClassLabel[choice].toLowerCase()} to ${to}`;
 
 /** Why this provider, one line; the final price is always the provider's. */
 export function rideReason(e: RideEstimate, isTop: boolean, priority: RidePriority): string {

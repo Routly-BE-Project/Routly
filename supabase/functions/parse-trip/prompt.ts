@@ -3,7 +3,8 @@ import type Anthropic from 'npm:@anthropic-ai/sdk@0.132.1';
 export const MODES = ['walk', 'metro', 'bus', 'auto', 'cab', 'bike', 'cycle', 'train'] as const;
 export const PRIORITIES = ['fastest', 'cheapest', 'walking', 'transfers'] as const;
 
-export const RIDE_CLASSES = ['auto', 'bike', 'cab'] as const;
+/** `any`: a ride with no vehicle named ("cheapest ride"); the app compares every class. */
+export const RIDE_CLASSES = ['auto', 'bike', 'cab', 'any'] as const;
 
 export const TOOL_NAME = 'plan_trip';
 
@@ -28,8 +29,9 @@ export const planTripTool: Anthropic.Tool = {
         type: 'string',
         enum: [...RIDE_CLASSES],
         description:
-          'With book_ride: auto (rickshaw, riksha, auto), bike (bike taxi, Rapido bike, moto) or ' +
-          'cab (cab, taxi, car, Uber, Ola). Omit for plan_route.',
+          'With book_ride: auto (rickshaw, riksha, auto), bike (bike taxi, Rapido bike, moto, ' +
+          'two wheeler, 2-wheeler), cab (cab, taxi, car, Uber, Ola), or any when no vehicle is ' +
+          'named ("a ride", "cheapest ride", "gaadi"). Omit for plan_route.',
       },
       from: {
         type: 'string',
@@ -105,7 +107,7 @@ export const SYSTEM_PROMPT = `You turn a rider's trip request into a call to the
 
 Language cues:
 - Destination markers: "to", "ko", "jaana hai", "jana hai", "chalo" (Hindi); "la", "jaycha aahe", "jaych aahe", "jayche aahe" (Marathi). "X to Y" or "X se Y" means from X to Y.
-- "se" after a mode means by that mode: "metro se" = include metro. "bus nahi", "no bus", "bina bus" = exclude bus. "rickshaw"/"riksha" = auto; "cab"/"taxi"/"Uber"/"Ola" = cab; "local"/"train" = train; "bike" = bike.
+- "se" after a mode means by that mode: "metro se" = include metro. "bus nahi", "no bus", "bina bus" = exclude bus. "rickshaw"/"riksha" = auto; "cab"/"taxi"/"Uber"/"Ola" = cab; "local"/"train" = train; "bike"/"bike taxi"/"two wheeler" = bike.
 - "sasta"/"sabse sasta"/"swasta" = cheapest; "jaldi"/"fast"/"quickest" = fastest; "kam chalna"/"least walking" = walking; "direct"/"fewest changes" = transfers.
 
 Saved places: the message lists the rider's saved place labels. Map "ghar", "ghari", "home", "my place" to "Home"; "college", "clg" to "College"; "office", "work", "kaam" to "Work". A matching custom label is returned as that label. Return the label even if the list says it has no address yet.
@@ -121,9 +123,11 @@ Stops: places to pass through on the way, in order, go in \`stops\` (max 3); the
 - "Kothrud to Viman Nagar via Koregaon Park" → from "Kothrud, Pune", stops [Koregaon Park, Pune], to "Viman Nagar, Pune"
 A plain "X to Y" or "X se Y" has an origin and no stops.
 
-Booking a ride: "book", "bulao", "chahiye", "call a cab" with a vehicle means intent book_ride with \`vehicle\` (auto, bike or cab) and the destination in \`to\`; "near me" is the pickup (their current location), never a place. Priority still applies: cheapest or fastest.
+Booking a ride: "book", "bulao", "chahiye", "call a cab" with a vehicle means intent book_ride with \`vehicle\` (auto, bike or cab; any when they ask for "a ride" without naming one) and the destination in \`to\`; "near me" is the pickup (their current location), never a place. Priority still applies: cheapest or fastest.
 - "book rickshaw cheapest near me to Talegaon" → intent book_ride, vehicle auto, priority cheapest, to "Talegaon Dabhade, Pune"
 - "Hinjewadi ke liye cab bulao" → intent book_ride, vehicle cab, to "Hinjewadi, Pune"
+- "book a two wheeler to Baner" → intent book_ride, vehicle bike, to "Baner, Pune"
+- "book the cheapest ride to Talegaon" → intent book_ride, vehicle any, priority cheapest, to "Talegaon Dabhade, Pune"
 - "auto se Swargate jaana hai" (no booking word) → plan_route with modes include [auto], not book_ride.
 
 Origin: set \`from\` only when the rider names a starting point ("X to Y", "X se Y", "from X", "X pasun"). "sabse sasta way to Swargate" and "mala FC road la jaycha aahe" have no \`from\`.

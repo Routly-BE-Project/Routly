@@ -24,7 +24,7 @@ const modes = (v: unknown): Mode[] | undefined => {
   return list.length ? list : undefined;
 };
 
-const RIDE_CLASSES = ['auto', 'bike', 'cab'] as const;
+const RIDE_CLASSES = ['auto', 'bike', 'cab', 'any'] as const;
 
 /** At most this many stops are planned. */
 const MAX_STOPS = 3;

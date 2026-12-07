@@ -51,38 +51,60 @@ const trace = (event: string, detail = '') => {
   if (__DEV__) console.info(`[voice] ${event}${detail ? ` ${detail}` : ''}`);
 };
 
-let localesPromise: Promise<ExpoSpeechRecognitionOptions> | null = null;
+let installedPromise: Promise<Set<string> | null> | null = null;
+
+/**
+ * Locales installed for on-device recognition (lower-case), or null when that can't be
+ * known: not Android, no on-device recognizer, Android 12 or older (empty list), or a
+ * recognition service that doesn't report them.
+ */
+export function installedSpeechLocales(): Promise<Set<string> | null> {
+  installedPromise ??= (async () => {
+    if (Platform.OS !== 'android' || !ExpoSpeechRecognitionModule.supportsOnDeviceRecognition()) {
+      return null;
+    }
+    try {
+      const { installedLocales } = await ExpoSpeechRecognitionModule.getSupportedLocales({});
+      return installedLocales.length ? new Set(installedLocales.map((l) => l.toLowerCase())) : null;
+    } catch {
+      return null;
+    }
+  })();
+  return installedPromise;
+}
+
+/** After an offline pack download: look again on the next mic tap. */
+export function forgetInstalledSpeechLocales() {
+  installedPromise = null;
+}
+
+/**
+ * True when on-device en-IN is installed (so the recognizer would switch languages) but
+ * hi-IN isn't, so Hindi can't be switched to. False whenever that can't be known.
+ */
+export function missingHindiPack(installed: Set<string> | null): boolean {
+  return !!installed && installed.has(LOCALE.toLowerCase()) && !installed.has('hi-in');
+}
 
 /**
  * On-device recognition when en-IN is installed (audio stays on the phone),
  * with language switching to whichever of hi-IN / mr-IN are installed.
  * Otherwise the default (network) recognizer in en-IN.
  */
-function recognitionOptions(): Promise<ExpoSpeechRecognitionOptions> {
-  localesPromise ??= (async (): Promise<ExpoSpeechRecognitionOptions> => {
-    if (Platform.OS !== 'android' || !ExpoSpeechRecognitionModule.supportsOnDeviceRecognition()) {
-      return {};
-    }
-    try {
-      const { installedLocales } = await ExpoSpeechRecognitionModule.getSupportedLocales({});
-      const installed = new Set(installedLocales.map((l) => l.toLowerCase()));
-      if (!installed.has(LOCALE.toLowerCase())) return {};
-      const alternates = ALTERNATE_LOCALES.filter((l) => installed.has(l.toLowerCase()));
-      return {
-        requiresOnDeviceRecognition: true,
-        androidIntentOptions: alternates.length
-          ? {
-              EXTRA_ENABLE_LANGUAGE_SWITCH:
-                RecognizerIntentEnableLanguageSwitch.LANGUAGE_SWITCH_BALANCED,
-              EXTRA_LANGUAGE_SWITCH_ALLOWED_LANGUAGES: [LOCALE, ...alternates],
-            }
-          : undefined,
-      };
-    } catch {
-      return {};
-    }
-  })();
-  return localesPromise;
+async function recognitionOptions(): Promise<ExpoSpeechRecognitionOptions> {
+  const installed = await installedSpeechLocales();
+  if (!installed?.has(LOCALE.toLowerCase())) return {};
+  const alternates = ALTERNATE_LOCALES.filter((l) => installed.has(l.toLowerCase()));
+  return {
+    requiresOnDeviceRecognition: true,
+    androidIntentOptions: alternates.length
+      ? {
+          EXTRA_ENABLE_LANGUAGE_SWITCH:
+            RecognizerIntentEnableLanguageSwitch.LANGUAGE_SWITCH_BALANCED,
+          EXTRA_LANGUAGE_SWITCH_ALLOWED_LANGUAGES: [LOCALE, ...alternates],
+        }
+      : undefined,
+  };
 }
 
 async function ensurePermission(): Promise<boolean> {

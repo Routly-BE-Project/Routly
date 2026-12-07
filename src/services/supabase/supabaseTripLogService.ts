@@ -3,7 +3,14 @@ import * as Crypto from 'expo-crypto';
 
 import { busEtaConfig } from '../busEta';
 import { encodePolyline } from '../google/polyline';
-import { PRIORITIES, type LatLng, type Mode, type Route, type TripLogService } from '../types';
+import {
+  PRIORITIES,
+  type LatLng,
+  type Mode,
+  type Route,
+  type RouteRequestLog,
+  type TripLogService,
+} from '../types';
 import { isNight } from '../walkSafety';
 
 import { toDbPriority } from './dbPriority';
@@ -31,6 +38,72 @@ export function dominantMode(route: Pick<Route, 'legs'>): Mode {
   let best: Mode = route.legs[0]?.mode ?? 'walk';
   for (const [mode, min] of minutes) if (min > (minutes.get(best) ?? 0)) best = mode;
   return best;
+}
+
+/** A route_requests row. `stops`: [{name, place_id, lat, lng, order}] (order 1 = first stop). */
+export function routeRequestRow(req: RouteRequestLog) {
+  const { weekday, hour } = istParts(req.at);
+  return {
+    id: req.id,
+    created_at: req.at.toISOString(),
+    from_name: req.from.name,
+    from_lat: round4(req.from.location.latitude),
+    from_lng: round4(req.from.location.longitude),
+    to_name: req.to.name,
+    to_lat: round4(req.to.location.latitude),
+    to_lng: round4(req.to.location.longitude),
+    stops: req.stops.map((s, i) => ({
+      name: s.name,
+      place_id: s.placeId,
+      lat: round4(s.location.latitude),
+      lng: round4(s.location.longitude),
+      order: i + 1,
+    })),
+    priority: toDbPriority(req.priority),
+    is_night: isNight(req.at),
+    weekday,
+    hour,
+    options: req.routes.map((r) => ({
+      id: r.id,
+      name: r.name,
+      source: r.source,
+      modes: r.legs.map((l) => l.mode),
+      duration_min: r.durationMin,
+      cost_inr: r.costInr,
+      walking_km: r.walkingKm,
+      transfers: r.transfers,
+      traffic: r.traffic,
+      rank: r.rank,
+      heuristic_rank: r.heuristicRank,
+      score: Object.fromEntries(
+        PRIORITIES.map((p) => [toDbPriority(p), Math.round(r.score[p] * 1000) / 1000]),
+      ),
+    })),
+  };
+}
+
+type InsertResult = { error: { code?: string; message: string } | null };
+
+/**
+ * Inserts a row; until the route_requests.stops migration is applied the server rejects
+ * the unknown column (PGRST204), so the row is sent again without it rather than lost.
+ */
+export async function insertWithStopsFallback(
+  insert: (row: Record<string, unknown>) => PromiseLike<InsertResult>,
+  table: string,
+  row: Record<string, unknown>,
+): Promise<InsertResult> {
+  const res = await insert(row);
+  if (
+    table === 'route_requests' &&
+    'stops' in row &&
+    res.error?.code === 'PGRST204' &&
+    /stops/.test(res.error.message)
+  ) {
+    const { stops: _stops, ...withoutStops } = row;
+    return insert(withoutStops);
+  }
+  return res;
 }
 
 /** Trip snapshot: legs without full polylines, one encoded (4 dp) string each. */
@@ -72,7 +145,7 @@ export function createSupabaseTripLogService(supabase: SupabaseClient): TripLogS
       // Signed out (or the session isn't restored yet): wait. No code = retry later.
       if (!current) return { error: { message: 'no session' } };
       if (current !== row.user_id) return { error: { code: 'other_user', message: 'other user' } };
-      return supabase.from(table).insert(row);
+      return insertWithStopsFallback((r) => supabase.from(table).insert(r), table, row);
     },
     onWritten({ table }) {
       if (table === 'trips') tripListeners.forEach((l) => l());
@@ -89,37 +162,7 @@ export function createSupabaseTripLogService(supabase: SupabaseClient): TripLogS
 
   return {
     logRequest(req) {
-      const { weekday, hour } = istParts(req.at);
-      write('route_requests', {
-        id: req.id,
-        created_at: req.at.toISOString(),
-        from_name: req.from.name,
-        from_lat: round4(req.from.location.latitude),
-        from_lng: round4(req.from.location.longitude),
-        to_name: req.to.name,
-        to_lat: round4(req.to.location.latitude),
-        to_lng: round4(req.to.location.longitude),
-        priority: toDbPriority(req.priority),
-        is_night: isNight(req.at),
-        weekday,
-        hour,
-        options: req.routes.map((r) => ({
-          id: r.id,
-          name: r.name,
-          source: r.source,
-          modes: r.legs.map((l) => l.mode),
-          duration_min: r.durationMin,
-          cost_inr: r.costInr,
-          walking_km: r.walkingKm,
-          transfers: r.transfers,
-          traffic: r.traffic,
-          rank: r.rank,
-          heuristic_rank: r.heuristicRank,
-          score: Object.fromEntries(
-            PRIORITIES.map((p) => [toDbPriority(p), Math.round(r.score[p] * 1000) / 1000]),
-          ),
-        })),
-      });
+      write('route_requests', routeRequestRow(req));
     },
 
     logChoice({ requestId, route, priority, action }) {

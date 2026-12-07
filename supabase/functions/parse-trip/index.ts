@@ -4,7 +4,7 @@
 import Anthropic from 'npm:@anthropic-ai/sdk@0.132.1';
 import { createClient, type SupabaseClient } from 'npm:@supabase/supabase-js@2.117.2';
 
-import { llmConfig, MAX_SAVED_PLACES, MAX_TEXT_LENGTH } from './config.ts';
+import { llmConfig, MAX_SAVED_PLACES, MAX_STOPS, MAX_TEXT_LENGTH } from './config.ts';
 import {
   MODES,
   PRIORITIES,
@@ -21,6 +21,8 @@ type Priority = (typeof PRIORITIES)[number];
 interface TripQuery {
   from?: string;
   to?: string;
+  /** Intermediate stops, in order (max 3). */
+  stops?: { name: string }[];
   priority?: Priority;
   modes?: { include?: Mode[]; exclude?: Mode[] };
   departAt?: string;
@@ -130,7 +132,17 @@ function normalise(input: unknown, nowMs: number, body: RequestBody): TripQuery 
   // A destination the rider never named (e.g. their own area) → ask instead.
   const rawTo = str(i.to);
   const to = rawTo && unspokenArea(rawTo, body.text, body.userLocation?.area) ? undefined : rawTo;
+  const stops = (Array.isArray(i.stops) ? i.stops : [])
+    .flatMap((s) => {
+      const name = str(typeof s === 'string' ? s : (s as Record<string, unknown>)?.name);
+      return name ? [{ name }] : [];
+    })
+    // Not the destination again, and no saved place the rider never said.
+    .filter((s) => s.name.toLowerCase() !== to?.toLowerCase())
+    .filter((s) => !unspokenSavedLabel(s.name, body.text, body.savedPlaces))
+    .slice(0, MAX_STOPS);
   const q: TripQuery = {
+    stops: stops.length ? stops : undefined,
     from: (() => {
       const from = str(i.from);
       if (!from) return undefined;

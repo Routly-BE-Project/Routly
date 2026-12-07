@@ -7,6 +7,7 @@ import type { TripTrackRow } from '@/navigation/tripTrack';
 import type { Mode } from '@/theme/routly';
 
 import type { BusEta, BusLeg } from './busEta';
+import type { OwnVehicleProfile } from './vehicles';
 
 export type { Mode };
 export type Priority = 'fastest' | 'cheapest' | 'walking' | 'transfers';
@@ -103,6 +104,22 @@ export interface Route {
   aiPick?: boolean;
   /** Preview line: "0.7 km walk · 0 transfers · Low traffic". */
   meta?: string;
+  /** Own-vehicle routes costed from the user's saved vehicle: "₹40 fuel" / "₹12 charge". */
+  costNote?: 'fuel' | 'charge';
+  /** Trips with intermediate stops: each stop, in order, and when it's reached. */
+  stops?: RouteStop[];
+}
+
+/** An intermediate stop on a multi-stop trip. */
+export interface RouteStop {
+  name: string;
+  location: LatLng;
+  /** Reached at the end of `legs[afterLegIndex]`. */
+  afterLegIndex: number;
+  /** Expected arrival, ISO 8601. */
+  arriveAt: string;
+  /** Minutes waited there for the next scheduled ride (beyond the 5 min stop buffer). */
+  waitMin?: number;
 }
 
 export interface RankedRoute extends Route {
@@ -192,6 +209,8 @@ export interface AiQuery {
   clarify?: string;
   /** 2–3 likely destinations to offer with `clarify`. */
   clarifyOptions?: string[];
+  /** Intermediate stops, in order ("via Deccan", "pehle X phir Y"); at most 3. */
+  stops?: string[];
   /** Which parser produced it ('keywords' = the offline fallback). */
   source: 'llm' | 'keywords';
 }
@@ -216,7 +235,9 @@ export type RouteNotice =
   /** Metro isn't running at this hour; transit options are buses only. */
   | { kind: 'metroClosed' }
   /** Some modes failed; the rest are shown. */
-  | { kind: 'partialFailure'; failed: RouteSource[] };
+  | { kind: 'partialFailure'; failed: RouteSource[] }
+  /** Multi-stop: no bus / metro / auto option for one segment (direct road routes still shown). */
+  | { kind: 'segmentFailed'; from: string; to: string };
 
 export interface RoutesResult {
   /**
@@ -241,6 +262,12 @@ export interface RoutingService {
       /** Departure time (default: now). */
       departAt?: Date;
       signal?: AbortSignal;
+      /** Saved car / scooty: own-vehicle routes costed and named from them. */
+      ownVehicles?: Partial<Record<'car' | 'bike', OwnVehicleProfile>>;
+      /** Intermediate stops, in order (at most 3). */
+      stops?: Place[];
+      /** Name of the origin, for "No route found from <origin> to <stop>". */
+      fromName?: string;
     },
   ): Promise<RoutesResult>;
   /** The 3 cards on Home: top pick, cheapest, fastest. */
@@ -267,6 +294,8 @@ export interface RouteRequestLog {
   at: Date;
   from: { name: string; location: LatLng };
   to: { name: string; location: LatLng };
+  /** Intermediate stops in order (empty without stops). */
+  stops: { name: string; placeId: string; location: LatLng }[];
   priority: Priority;
   routes: RankedRoute[];
 }
@@ -345,7 +374,12 @@ export interface ResearchConsentService {
 
 export interface AiService {
   /** Null when nothing usable was understood. */
-  parseQuery(text: string, context: AiContext): Promise<AiQuery | null>;
+  /** `signal` aborts the request (the LLM-backed service then falls back to keywords). */
+  parseQuery(
+    text: string,
+    context: AiContext,
+    opts?: { signal?: AbortSignal },
+  ): Promise<AiQuery | null>;
 }
 
 /** Server copy of the saved places (Supabase `saved_places`). */
@@ -436,6 +470,48 @@ export interface PlacesService {
    * `placeId` is the geocode result's id, when there is one.
    */
   reverseGeocode(at: LatLng, opts?: { signal?: AbortSignal }): Promise<ReverseGeocodeResult>;
+}
+
+/** One photo's author, to be shown (and linked) with the photo. */
+export interface PhotoAuthor {
+  displayName: string;
+  uri?: string;
+}
+
+/** A Places photo reference; its image URL is fetched separately (Place Photos). */
+export interface PlacePhotoRef {
+  /** "places/<id>/photos/<ref>" */
+  name: string;
+  authors: PhotoAuthor[];
+}
+
+/** "About this place": Place Details fields. Absent fields stay undefined (rows hidden). */
+export interface PlaceInfo {
+  id: string;
+  name?: string;
+  address?: string;
+  rating?: number;
+  userRatingCount?: number;
+  hours?: {
+    openNow?: boolean;
+    /** Monday first: "Monday: 9:00 AM – 9:00 PM". */
+    weekdayDescriptions: string[];
+  };
+  phone?: string;
+  website?: string;
+  /** At most 2. */
+  photos: PlacePhotoRef[];
+  googleMapsUri?: string;
+}
+
+/**
+ * Place Details for the "About this place" sheet. Fetched only when the sheet opens and
+ * cached in memory for the app session (Google Maps Platform terms: nothing persisted).
+ */
+export interface PlaceInfoService {
+  info(placeId: string, opts?: { signal?: AbortSignal }): Promise<PlaceInfo>;
+  /** A short-lived image URL for a photo (Place Photos, ~800 px wide). */
+  photoUrl(photo: PlacePhotoRef, opts?: { signal?: AbortSignal }): Promise<string>;
 }
 
 export interface ReverseGeocodeResult {

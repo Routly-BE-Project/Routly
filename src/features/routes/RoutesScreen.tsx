@@ -9,6 +9,7 @@ import { RText } from '@/components/routly/RText';
 import { SkeletonCard } from '@/components/routly/SkeletonCard';
 import { PRIORITIES, priorityLabels, type RankedRoute, type Vehicle } from '@/services';
 import { useRoutlyPrefs } from '@/store/routlyPrefsStore';
+import { confirm } from '@/lib/confirm';
 import { colors, fonts, radius } from '@/theme/routly';
 
 import { useRouteGeometry } from '../map/legGeometry';
@@ -23,7 +24,12 @@ import { modeFilterLabel } from '../trip/modeFilter';
 import { markRendered } from '../trip/perfTiming';
 import { requestBusEtas, useDurationRanges } from '../trip/busEtaStore';
 import { logBusEtas, logChoice, startTrip } from '../trip/tripLog';
+import { AboutPlaceLink } from '../placeInfo/AboutPlaceLink';
+import { canShowPlaceInfo, openPlaceInfo } from '../placeInfo/placeInfoStore';
 import { shownRoutes, useTripStore } from '../trip/tripStore';
+
+import { useVehicleEditorRequest } from '../vehicles/MyVehicles';
+import { useVehicleStore } from '../vehicles/vehicleStore';
 
 import { RouteNotices } from './components/RouteNotices';
 import { RouteSteps } from './components/RouteSteps';
@@ -96,6 +102,7 @@ export function RoutesScreen() {
             focused: userPick !== null,
             plain: selectedLegs.every((l) => l.mode === 'walk'),
             destination: { name: to.name, location: to.location },
+            stops: selected.stops?.map((s) => ({ name: s.name, location: s.location })),
           }
         : CLEAN_MAP,
     [selected, selectedLegs, userPick, to],
@@ -133,6 +140,7 @@ export function RoutesScreen() {
     const opening = !same || !userPick.open;
     setPicked({ requestId: ready.requestId, id: route.id, open: opening });
     if (opening) logChoice(ready.requestId, route, priority, 'expand');
+    if (opening && route.vehicle && route.vehicle !== 'cycle') void offerVehicle(route.vehicle);
   };
 
   const onStart = async (route: RankedRoute) => {
@@ -183,6 +191,21 @@ export function RoutesScreen() {
   return (
     <SheetScrollView gap={16}>
       <DirectionsCard toInputRef={toInputRef} onError={showToast} />
+
+      {/* Search pick or AI Mode result: what the destination is. */}
+      {to && canShowPlaceInfo(to.id) && (
+        <AboutPlaceLink
+          name={to.name}
+          onPress={() =>
+            openPlaceInfo({
+              placeId: to.id,
+              name: to.name,
+              address: to.area,
+              location: to.location,
+            })
+          }
+        />
+      )}
 
       {!to && <Notice text="Search for a destination to see ways to get there." />}
 
@@ -271,6 +294,17 @@ export function RoutesScreen() {
                             route={{ ...route, legs: selectedLegs }}
                             originLabel={fromLabel}
                             destinationName={to.name}
+                            onAboutDestination={
+                              canShowPlaceInfo(to.id)
+                                ? () =>
+                                    openPlaceInfo({
+                                      placeId: to.id,
+                                      name: to.name,
+                                      address: to.area,
+                                      location: to.location,
+                                    })
+                                : undefined
+                            }
                             walk={ready.walk}
                             onBook={(action) => logChoice(ready.requestId, route, priority, action)}
                             onStart={() => void onStart(route)}
@@ -287,6 +321,26 @@ export function RoutesScreen() {
       )}
     </SheetScrollView>
   );
+}
+
+/**
+ * Once, the first time an own car / bike route is opened with no vehicle saved:
+ * offer to add one for accurate cost. Never blocks the route.
+ */
+async function offerVehicle(kind: 'car' | 'bike') {
+  const store = useVehicleStore.getState();
+  if (store.prompted || store.vehicles.length > 0) return;
+  store.markPrompted();
+  const add = await confirm(
+    'Have a car or scooty?',
+    'Add it for accurate trip cost.',
+    'Add',
+    'Not now',
+  );
+  if (!add) return;
+  router.push('/profile');
+  // Profile mounts the editor; open it for this vehicle type.
+  setTimeout(() => useVehicleEditorRequest.request(kind === 'car' ? 'car' : 'scooter'), 400);
 }
 
 /** "6:30 PM", or "Sat 8:00 AM" when not today (device time zone). */

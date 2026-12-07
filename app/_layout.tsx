@@ -85,10 +85,14 @@ function RootLayout() {
           <Stack.Screen name="(app)" />
           {/* Turn-by-turn, full screen over the map shell; back = "End trip?" */}
           <Stack.Screen name="navigate" options={{ gestureEnabled: false }} />
-          {/* Close mode (power-button long-press, maybe over the lock screen): no transition,
-              so the screen below never slides into view. */}
-          <Stack.Screen name="assist" options={{ animation: 'none' }} />
         </Stack.Protected>
+        {/* Close mode (power-button long-press, maybe over the lock screen): no transition,
+            so the screen below never slides into view. Reachable signed out too: it then
+            says so, with an "Open Routly" button, instead of failing silently. */}
+        <Stack.Screen
+          name="assist"
+          options={{ animation: 'none', contentStyle: { backgroundColor: 'transparent' } }}
+        />
         <Stack.Protected guard={!signedIn}>
           <Stack.Screen name="(auth)" />
         </Stack.Protected>

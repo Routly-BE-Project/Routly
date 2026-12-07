@@ -4,11 +4,12 @@ import { createBusEtaService, type BusEtaService } from './busEta';
 import { hasGoogleMapsKey } from './config';
 import { fetchBusTrafficRatio } from './google/googleBusTraffic';
 import { createGoogleDirectionsService } from './google/googleDirectionsService';
+import { createGooglePlaceInfoService } from './google/googlePlaceInfoService';
 import { createGooglePlacesService } from './google/googlePlacesService';
 import { createGoogleRoutingService } from './google/googleRoutingService';
 import { createLocationService } from './locationService';
 import { createMockDirectionsService } from './mock/mockDirectionsService';
-import { createMockPlacesService } from './mock/mockPlacesService';
+import { createMockPlaceInfoService, createMockPlacesService } from './mock/mockPlacesService';
 import { createMockSafetyService } from './mock/mockSafetyService';
 import { createMockAiService } from './mock/mockAiService';
 import { createMockHistoryService } from './mock/mockHistoryService';
@@ -27,6 +28,7 @@ import type {
   DirectionsService,
   HistoryService,
   LocationService,
+  PlaceInfoService,
   PlacesService,
   PreferencesService,
   ResearchConsentService,
@@ -38,6 +40,7 @@ import type {
 
 export * from './types';
 export * from './busEta';
+export * from './vehicles';
 export { rankRoutes } from './ranking';
 export { transitDataCredits } from './transit/network';
 /** Origin used until the user's location is known (TODO(api): city centre from the backend). */
@@ -67,10 +70,12 @@ export const savedPlacesService: SavedPlacesService | null = supabase
 export const researchConsentService: ResearchConsentService | null = supabase
   ? createSupabaseResearchConsentService(supabase)
   : null;
+/** The offline keyword parser: AI Mode's fallback when the LLM call fails or times out. */
+export const keywordAiService: AiService = createMockAiService();
 /** Claude via the parse-trip edge function (keyword fallback); keywords only in mock-auth mode. */
 export const aiService: AiService = supabase
-  ? createSupabaseAiService(supabase, createMockAiService())
-  : createMockAiService();
+  ? createSupabaseAiService(supabase, keywordAiService)
+  : keywordAiService;
 export const preferencesService: PreferencesService = createLocalPreferencesService();
 export const locationService: LocationService = createLocationService();
 
@@ -80,6 +85,10 @@ export const safetyService: SafetyService = createMockSafetyService();
 export const placesService: PlacesService = hasGoogleMapsKey
   ? createGooglePlacesService()
   : createMockPlacesService();
+/** "About this place": Place Details + Photos, cached in memory for the app session only. */
+export const placeInfoService: PlaceInfoService = hasGoogleMapsKey
+  ? createGooglePlaceInfoService()
+  : createMockPlaceInfoService();
 export const directionsService: DirectionsService = hasGoogleMapsKey
   ? createGoogleDirectionsService(safetyService)
   : createMockDirectionsService();

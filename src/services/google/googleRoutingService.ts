@@ -34,8 +34,12 @@ import {
 
 import { isNight } from '../walkSafety';
 
+import { multiStopConfig, planMultiStop, type Unscored } from '../multiStop';
+
 import { googleCallCount, googleRequest } from './googleClient';
 import { legSteps, stepPath, type GoogleNavStep } from './googleDirectionsService';
+import { profilesKey, type OwnVehicleProfile } from '../vehicles';
+
 import { decodePolyline } from './polyline';
 
 /** Tunables for building route options (fares live in fares.ts, weights in scoring.ts). */
@@ -90,6 +94,8 @@ const TRANSIT_MASK = [
 // the drawn path comes from the step polylines.
 const ROAD_MASK =
   'routes.duration,routes.distanceMeters,routes.polyline.encodedPolyline,routes.legs.steps.distanceMeters,routes.legs.steps.staticDuration,routes.legs.steps.navigationInstruction,routes.legs.steps.polyline.encodedPolyline,routes.travelAdvisory.speedReadingIntervals';
+/** Through every stop (intermediates): the road mask plus each leg's time and distance. */
+const THROUGH_MASK = `${ROAD_MASK},routes.legs.duration,routes.legs.distanceMeters`;
 /** Auto to / from a timetable station: time, distance and street geometry only. */
 const ACCESS_MASK =
   'routes.duration,routes.distanceMeters,routes.legs.steps.polyline.encodedPolyline';
@@ -126,7 +132,7 @@ interface RoadResponse {
     duration?: string;
     distanceMeters?: number;
     polyline?: { encodedPolyline?: string };
-    legs?: { steps?: GoogleNavStep[] }[];
+    legs?: { duration?: string; distanceMeters?: number; steps?: GoogleNavStep[] }[];
     travelAdvisory?: {
       speedReadingIntervals?: {
         startPolylinePointIndex?: number;
@@ -194,6 +200,11 @@ interface Candidates {
 
 // ---- Helpers ----
 
+type OwnVehicles = Partial<Record<'car' | 'bike', OwnVehicleProfile>>;
+/** The saved vehicle's cost for the distance (null without one: fares.ts estimate). */
+const ownCost = (p: OwnVehicleProfile | undefined, distanceKm: number) =>
+  p ? Math.round(distanceKm * p.perKmInr) : null;
+
 const seconds = (d?: string) => Number.parseInt(d ?? '0', 10) || 0;
 const minutes = (sec: number) => Math.max(1, Math.round(sec / 60));
 const decode = (encoded?: string) => (encoded ? decodePolyline(encoded) : []);
@@ -216,6 +227,33 @@ const segmentsKm = (path: LatLng[]) => path.slice(1).map((p, i) => haversineKm(p
 const keyOf = (p: LatLng) => `${p.latitude.toFixed(5)},${p.longitude.toFixed(5)}`;
 const waypoint = (p: LatLng) => ({ location: { latLng: p } });
 const toLatLng = (p: Place | LatLng): LatLng => ('location' in p ? p.location : p);
+
+export type ThroughMode = 'DRIVE' | 'TWO_WHEELER' | 'WALK';
+
+/**
+ * computeRoutes body through every stop, in order: stopovers (via = false), so each stop
+ * ends a leg. Google returns no alternatives with intermediates: one route per mode.
+ */
+export function throughRequestBody(
+  from: LatLng,
+  stops: LatLng[],
+  to: LatLng,
+  travelMode: ThroughMode,
+  at: Date,
+) {
+  const road = travelMode !== 'WALK';
+  return {
+    origin: waypoint(from),
+    destination: waypoint(to),
+    intermediates: stops.map((s) => ({ ...waypoint(s), via: false })),
+    travelMode,
+    ...(road
+      ? { routingPreference: 'TRAFFIC_AWARE', extraComputations: ['TRAFFIC_ON_POLYLINE'] }
+      : {}),
+    polylineQuality: 'HIGH_QUALITY',
+    ...(road && at.getTime() > Date.now() + 60_000 ? { departureTime: at.toISOString() } : {}),
+  };
+}
 
 function transitModeOf(vehicleType?: string): TransitMode {
   switch (vehicleType) {
@@ -583,9 +621,11 @@ function roadRoute(
   road: RoadInfo,
   costInr: number,
   extraMeta?: string,
+  /** The user's saved car / scooty: its name, and "fuel" / "charge" after the cost. */
+  own?: OwnVehicleProfile,
 ): Omit<Route, 'score'> {
   const mode = kind === 'car' ? 'cab' : kind;
-  const name = capitalise(kind);
+  const name = own?.label ?? capitalise(kind);
   const durationMin = minutes(road.durationSec);
   const base = { walkingKm: 0, transfers: 0, traffic: road.traffic };
   return {
@@ -596,6 +636,7 @@ function roadRoute(
     vehicle: kind === 'car' || kind === 'bike' ? kind : undefined,
     durationMin,
     costInr,
+    costNote: own?.costNote,
     ...base,
     legs: [
       {
@@ -609,6 +650,67 @@ function roadRoute(
       },
     ],
     meta: metaOf(base, extraMeta),
+  };
+}
+
+/**
+ * One road mode through every stop: a leg per segment (each with its own path and steps)
+ * and the expected arrival at each stop. Metrics come from the whole multi-leg response.
+ */
+function throughRoute(
+  kind: 'auto' | 'cab' | 'car' | 'bike' | 'walk',
+  res: RoadResponse,
+  stops: Place[],
+  at: Date,
+  costInr: number,
+  extraMeta?: string,
+  own?: OwnVehicleProfile,
+): Unscored | null {
+  const r = res.routes?.[0];
+  const road = parseRoad(res);
+  if (!r || !road || (r.legs?.length ?? 0) !== stops.length + 1) return null;
+  const mode = kind === 'car' ? 'cab' : kind;
+  const name = own?.label ?? capitalise(kind);
+  let elapsedSec = 0;
+  const routeStops: NonNullable<Route['stops']> = [];
+  const legs: Leg[] = (r.legs ?? []).map((l, i) => {
+    const sec = seconds(l.duration);
+    elapsedSec += sec;
+    const stop = stops[i];
+    if (stop) {
+      routeStops.push({
+        name: stop.name,
+        location: stop.location,
+        afterLegIndex: i,
+        arriveAt: new Date(at.getTime() + elapsedSec * 1000).toISOString(),
+      });
+    }
+    const steps = legSteps(l.steps);
+    return {
+      mode,
+      label: `${name} ${minutes(sec)}m`,
+      durationMin: minutes(sec),
+      polyline: steps.flatMap((s) => s.polyline),
+      distanceKm: Math.round((l.distanceMeters ?? 0) / 100) / 10,
+      steps: steps.length ? steps : undefined,
+    };
+  });
+  const walkingKm = kind === 'walk' ? Math.round(road.distanceKm * 10) / 10 : 0;
+  const traffic: TrafficLevel = kind === 'walk' ? 'Light' : road.traffic;
+  const base = { walkingKm, transfers: 0, traffic };
+  return {
+    id: `through:${kind}`,
+    source: 'google',
+    name,
+    mapKey: mode,
+    vehicle: kind === 'car' || kind === 'bike' ? kind : undefined,
+    durationMin: minutes(road.durationSec),
+    costInr,
+    costNote: own?.costNote,
+    ...base,
+    legs,
+    stops: routeStops,
+    meta: `${metaOf(base, extraMeta)} · ${stops.length} stop${stops.length === 1 ? '' : 's'}`,
   };
 }
 
@@ -724,13 +826,14 @@ export function createGoogleRoutingService(deps: {
     vehicles: Record<Vehicle, boolean>,
     signal?: AbortSignal,
     departAt?: Date,
+    own: OwnVehicles = {},
   ): Promise<Candidates & { googleAt: number | null }> {
     const from = toLatLng(fromP);
     const to = toP.location;
     // A requested departure ("at 6 pm"); past times mean now.
     const at = departAt && departAt.getTime() > Date.now() ? departAt : new Date();
     const bucket = Math.floor(at.getTime() / (routingConfig.cacheBucketMin * 60_000));
-    const key = `${keyOf(from)}>${keyOf(to)}|${bucket}|b${vehicles.bike ? 1 : 0}c${vehicles.car ? 1 : 0}`;
+    const key = `${keyOf(from)}>${keyOf(to)}|${bucket}|b${vehicles.bike ? 1 : 0}c${vehicles.car ? 1 : 0}|${profilesKey(own)}`;
     const cached = cache.get(key);
     if (cached) return { ...cached, googleAt: null };
 
@@ -851,9 +954,29 @@ export function createGoogleRoutingService(deps: {
       const cab = cabFare(drive.distanceKm, drive.durationSec / 60);
       routes.push(roadRoute('cab', 'cab', drive, cab.mid, `₹${cab.min}–${cab.max} est.`));
       if (vehicles.car)
-        routes.push(roadRoute('car', 'car', drive, fuelCost('car', drive.distanceKm)));
+        routes.push(
+          roadRoute(
+            'car',
+            'car',
+            drive,
+            ownCost(own.car, drive.distanceKm) ?? fuelCost('car', drive.distanceKm),
+            undefined,
+            own.car,
+          ),
+        );
     }
-    if (bike) routes.push(roadRoute('bike', 'bike', bike, fuelCost('bike', bike.distanceKm)));
+    if (bike) {
+      routes.push(
+        roadRoute(
+          'bike',
+          'bike',
+          bike,
+          ownCost(own.bike, bike.distanceKm) ?? fuelCost('bike', bike.distanceKm),
+          undefined,
+          own.bike,
+        ),
+      );
+    }
     if (
       walkRes.status === 'fulfilled' &&
       walkRes.value.durationSec <= routingConfig.maxWalkOnlyMin * 60
@@ -866,6 +989,109 @@ export function createGoogleRoutingService(deps: {
     return { ...result, googleAt };
   }
 
+  /** Road modes through every stop: DRIVE (auto, cab, own car), TWO_WHEELER (own bike), WALK. */
+  async function throughRoutes(
+    fromP: Place | LatLng,
+    stops: Place[],
+    toP: Place,
+    at: Date,
+    vehicles: Record<Vehicle, boolean>,
+    own: OwnVehicles,
+    signal?: AbortSignal,
+  ): Promise<Unscored[]> {
+    const from = toLatLng(fromP);
+    const pts = stops.map((s) => s.location);
+    const call = (mode: ThroughMode) =>
+      computeRoutes<RoadResponse>(
+        throughRequestBody(from, pts, toP.location, mode, at),
+        THROUGH_MASK,
+        signal,
+      );
+    const [driveRes, bikeRes, walkRes] = await Promise.allSettled([
+      call('DRIVE'),
+      vehicles.bike ? call('TWO_WHEELER') : Promise.resolve(null),
+      call('WALK'),
+    ]);
+    const out: Unscored[] = [];
+    const add = (r: Unscored | null) => {
+      if (r) out.push(r);
+    };
+    if (driveRes.status === 'fulfilled') {
+      const drive = parseRoad(driveRes.value);
+      if (drive) {
+        const km = drive.distanceKm;
+        add(throughRoute('auto', driveRes.value, stops, at, autoFare(km, at)));
+        const cab = cabFare(km, drive.durationSec / 60);
+        add(throughRoute('cab', driveRes.value, stops, at, cab.mid, `₹${cab.min}–${cab.max} est.`));
+        if (vehicles.car) {
+          const cost = ownCost(own.car, km) ?? fuelCost('car', km);
+          add(throughRoute('car', driveRes.value, stops, at, cost, undefined, own.car));
+        }
+      }
+    }
+    if (bikeRes.status === 'fulfilled' && bikeRes.value) {
+      const bike = parseRoad(bikeRes.value);
+      if (bike) {
+        const cost = ownCost(own.bike, bike.distanceKm) ?? fuelCost('bike', bike.distanceKm);
+        add(throughRoute('bike', bikeRes.value, stops, at, cost, undefined, own.bike));
+      }
+    }
+    if (walkRes.status === 'fulfilled') {
+      const walk = parseRoad(walkRes.value);
+      if (walk && walk.durationSec <= routingConfig.maxWalkOnlyMin * 60) {
+        add(throughRoute('walk', walkRes.value, stops, at, 0));
+      }
+    }
+    return out;
+  }
+
+  /**
+   * A → stops → B: segments through the full single-trip pipeline (chained in time), plus
+   * road modes through every stop; ranked unchanged, the top 10 per priority kept.
+   */
+  async function multiStopRoutes(
+    from: Place | LatLng,
+    to: Place,
+    opts: Parameters<RoutingService['getRoutes']>[2] & { stops: Place[] },
+  ) {
+    const { priority, vehicles, departAt, signal, ownVehicles = {} } = opts;
+    const stops = opts.stops.slice(0, multiStopConfig.maxStops);
+    const at = departAt && departAt.getTime() > Date.now() ? departAt : new Date();
+    const callsBefore = googleCallCount();
+    const [{ routes, notices }, aiPriority] = await Promise.all([
+      planMultiStop(
+        { from, fromName: opts.fromName ?? 'your location', stops, to, at, priority, vehicles },
+        {
+          planSegment: (a, b, t) =>
+            candidates(a, b, vehicles, signal, t, ownVehicles).then((c) => c.routes),
+          throughRoutes: () => throughRoutes(from, stops, to, at, vehicles, ownVehicles, signal),
+        },
+      ),
+      defaultPriority(),
+    ]);
+    if (signal?.aborted) throw new Error('Route request aborted.');
+    if (__DEV__) {
+      console.info(
+        `[routing] stops search (${stops.length} stop${stops.length === 1 ? '' : 's'}): ${googleCallCount() - callsBefore} Google calls, ${routes.length} trips`,
+      );
+    }
+    const keep = new Set(
+      PRIORITIES.flatMap((p) =>
+        rankRoutes(routes, p, vehicles)
+          .slice(0, multiStopConfig.maxShown)
+          .map((r) => r.id),
+      ),
+    );
+    const ranked = withAiPick(rankRoutes(routes, priority, vehicles), aiPriority).filter(
+      (r) => keep.has(r.id) || r.aiPick,
+    );
+    return {
+      routes: ranked.map((r, i): RankedRoute => ({ ...r, rank: i + 1, isBest: i === 0 })),
+      notices,
+      googleAt: Date.now(),
+    };
+  }
+
   const defaultPriority = () =>
     deps.preferences
       .get()
@@ -873,9 +1099,11 @@ export function createGoogleRoutingService(deps: {
       .catch((): Priority => 'fastest');
 
   return {
-    async getRoutes(from, to, { priority, vehicles, departAt, signal }) {
+    async getRoutes(from, to, opts) {
+      const { priority, vehicles, departAt, signal, ownVehicles, stops } = opts;
+      if (stops?.length) return multiStopRoutes(from, to, { ...opts, stops });
       const [{ routes, notices, googleAt }, aiPriority] = await Promise.all([
-        candidates(from, to, vehicles, signal, departAt),
+        candidates(from, to, vehicles, signal, departAt, ownVehicles),
         defaultPriority(),
       ]);
       // Keep every route that is in the top N for some priority, so callers can

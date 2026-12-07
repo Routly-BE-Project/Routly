@@ -10,20 +10,69 @@ const priorityPatterns: [RegExp, Priority][] = [
 /** Capitalises each word: "pune station" → "Pune Station". */
 const titleCase = (s: string) => s.replace(/\b\w/g, (c) => c.toUpperCase());
 
+/** "FC Road then Deccan then Swargate" → ["FC Road", "Deccan", "Swargate"]. */
+const thenParts = (text: string) =>
+  text
+    .split(/\s+(?:then|phir|fir|aur phir)\s+/i)
+    .map((p) => p.trim())
+    .filter(Boolean);
+
+/** "Swargate via Deccan" / "to Swargate via Deccan and FC Road" → stops after "via". */
+const viaParts = (text: string) => {
+  const m = /^(.*?)\s+via\s+(.+)$/i.exec(text.trim());
+  if (!m) return null;
+  return {
+    rest: m[1]!.trim(),
+    stops: m[2]!
+      .split(/\s*(?:,|\band\b|\bthen\b)\s*/i)
+      .map((s) => s.trim())
+      .filter(Boolean),
+  };
+};
+
+const MAX_STOPS = 3;
+const clean = (s: string) => titleCase(s.replace(/[.?!]+$/, '').trim());
+
 /**
- * Keyword parser standing in for the NLU model. Picks the priority from
- * "quickest/fastest", "cheapest", "least walking", "fewest transfers" and the
- * destination from the text after "to" / "get to" ("Take me home" → "Home").
+ * Keyword parser standing in for the NLU model (and AI Mode's offline fallback). Picks the
+ * priority from "quickest/fastest", "cheapest", "least walking", "fewest transfers"; the
+ * destination from the text after "to" / "get to" ("Take me home" → "Home"); stops from
+ * "via X" ("to Swargate via Deccan") and "X then Y" ("Deccan then Swargate").
  */
 export function createMockAiService(): AiService {
   return {
     async parseQuery(text) {
       const priority = priorityPatterns.find(([re]) => re.test(text))?.[1];
-      const toMatch = /\b(?:get to|to)\s+(?:the\s+)?(.+?)[.?!]*$/i.exec(text.trim());
-      const homeMatch = /\b(?:take me|go|head)\s+home\b/i.test(text);
-      const to = toMatch?.[1]?.trim() ?? (homeMatch ? 'home' : '');
+      let body = text.trim();
+      let stops: string[] = [];
+      const via = viaParts(body);
+      if (via) {
+        body = via.rest;
+        stops = via.stops;
+      }
+      const toMatch = /\b(?:get to|to)\s+(?:the\s+)?(.+?)[.?!]*$/i.exec(body);
+      const homeMatch = /\b(?:take me|go|head)\s+home\b/i.test(body);
+      let to = toMatch?.[1]?.trim() ?? (homeMatch ? 'home' : '');
+      // "Hinjewadi via Wakad": no "to", so what's left before "via" is the destination.
+      if (!to && via && body) to = body;
+      // "Deccan then Swargate", "to FC Road then Deccan then Swargate": all but the last are stops.
+      const parts = thenParts(to || body);
+      if (parts.length > 1) {
+        const last = parts[parts.length - 1]!.replace(/^(?:(?:get\s+)?to\s+)/i, '');
+        stops = [
+          ...parts.slice(0, -1).map((p) => p.replace(/^(?:(?:get\s+)?to\s+)/i, '')),
+          ...stops,
+        ];
+        to = last;
+      }
       if (!to) return null;
-      return { to: titleCase(to), priority, source: 'keywords' };
+      const named = stops.map(clean).filter(Boolean).slice(0, MAX_STOPS);
+      return {
+        to: titleCase(to.replace(/[.?!]+$/, '')),
+        priority,
+        stops: named.length ? named : undefined,
+        source: 'keywords',
+      };
     },
   };
 }

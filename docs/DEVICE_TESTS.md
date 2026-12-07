@@ -153,3 +153,54 @@ Before testing: deploy the updated `parse-trip` function (AI Mode stops) and app
 - [ ] Do a search with 2 stops, then in Supabase → `route_requests` → the newest row has `stops` = `[{name, place_id, lat, lng, order: 1}, {…, order: 2}]`.
 - [ ] A search without stops → `stops` = `[]`.
 - [ ] **Before applying the migration**: searches still log rows (without stops); nothing is lost.
+
+---
+
+## Phase 4 — Fuel and EV stations (Home map)
+
+Needs a build from this branch (the preview build from 22 Oct predates it).
+
+### Chips and markers
+
+- [ ] Home → tap **Fuel** → chips Petrol / Diesel / CNG / EV appear under the top bar; the one(s) for your saved vehicle are preselected (electric → EV, otherwise Petrol).
+- [ ] Markers appear within ~1 s; the note reads "N stations nearby". Petrol orange, Diesel grey, CNG green, EV blue.
+- [ ] Markers with a **dashed** border are from the text-search fallback ("unverified").
+- [ ] Toggle chips on and off quickly (5–6 taps) → markers update, no duplicate or stuck markers, no red error screen.
+- [ ] Pan the map less than 500 m → no new search; pan ~1 km and wait → markers refresh after ~1 s.
+- [ ] Turn **Fuel** off → all station markers disappear.
+
+### About sheet
+
+- [ ] Tap a Petrol marker → About sheet: name, address, the fuel types; unverified stations say so.
+- [ ] Tap an EV marker → connector types and count, or "Charger types not listed by Google."
+- [ ] **Navigate here** → Routes screen with that station as the destination. **Open in Google Maps** opens Maps.
+
+## Phase 5 — AI ride booking assistant
+
+Assisted, not automated: Routly never books or reads prices from other apps. Never tap
+Confirm / Book in Uber, Ola or Rapido during tests.
+
+### Asking
+
+- [ ] AI Mode: "book rickshaw cheapest to Talegaon" → the sheet "Book an auto to Talegaon Dabhade" opens, with the yellow **Demo** note "Fares are estimates; final price shown in the booking app."
+- [ ] Rows show "Estimated ₹X–₹Y" for Uber, Ola and Rapido; the Recommended card has a one-line reason; "From your location · N km · about M min ride".
+- [ ] Switch **Auto / Bike taxi / Cab** → estimates recalculate. Switch **Cheapest / Fastest pickup** → the order changes; the Fastest reason says "typical, not live".
+- [ ] "bike taxi bulao to Wakad" → Bike taxi preselected. "cheapest auto route to Baner" (no booking word) → normal Routes screen, not the ride sheet.
+- [ ] Gibberish destination ("book cab to qwxz") → "Couldn’t find …" message, no crash.
+
+### Hand-off (apps installed and signed in)
+
+- [ ] **Open Uber** → Uber opens with the drop already filled in (pickup = your location).
+- [ ] **Open Ola** → toast "Destination copied — paste in Ola"; Ola opens at "Enter destination"; long-press → Paste works.
+- [ ] **Open Rapido** → toast "Destination copied — paste in Rapido"; Rapido opens on its home; tap "Where do you want to go?" → Paste works.
+- [ ] Uninstall (or on a phone without) Rapido → **Open Rapido** opens its Play Store page, destination still copied.
+
+### Close mode
+
+- [ ] Locked, say "book an auto to Talegaon" → "Unlock to compare Uber, Ola and Rapido to Talegaon" + **Open Routly** (nothing is searched on the lock screen).
+- [ ] Tap **Open Routly** and unlock → Home opens with the ride sheet for Talegaon.
+
+### Logging
+
+- [ ] After an **Open …** tap, Supabase → `ride_handoffs` → newest row: provider, method (`app_link` / `web_link` / `store_copy`), ride_class, priority, distance_km, the estimates shown and the recommended provider.
+- [ ] With "Learn from my trips" off → the row's `request.text` is null.

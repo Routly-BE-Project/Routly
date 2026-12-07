@@ -40,7 +40,8 @@ interface RideState {
   status: Status;
   /** Pickup: where the rider is ("near me"). */
   pickup: { latitude: number; longitude: number };
-  open: (request: RideRequest) => Promise<void>;
+  /** `destination`: already resolved (close mode picks the place itself). */
+  open: (request: RideRequest, destination?: Place) => Promise<void>;
   /** Auto / Bike / Cab switch in the sheet. */
   setClass: (rideClass: RideClass) => Promise<void>;
   setPriority: (priority: RidePriority) => void;
@@ -95,7 +96,7 @@ export const useRideStore = create<RideState>()((set, get) => {
     status: { kind: 'idle' },
     pickup: fallbackOrigin.location,
 
-    open: (request) => compute(request),
+    open: (request, destination) => compute(request, destination),
 
     setClass: async (rideClass) => {
       const { request, status } = get();

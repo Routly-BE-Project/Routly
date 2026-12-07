@@ -5,13 +5,13 @@ import { useRoutlyPrefs } from '@/store/routlyPrefsStore';
 
 import { showToast } from '../shell/shellStore';
 
-import { handOff, platformDeps } from './handoffCore';
+import { handOff, platformDeps, type HandoffMethod } from './handoffCore';
 import { useRideStore } from './rideStore';
 
 /** The sheet's "Open <provider>": hand off, then log what was shown and picked. */
-export async function bookWith(provider: RideProvider) {
+export async function bookWith(provider: RideProvider): Promise<HandoffMethod | null> {
   const { request, status, pickup } = useRideStore.getState();
-  if (!request || status.kind !== 'ready') return;
+  if (!request || status.kind !== 'ready') return null;
   const { destination, trip, comparison } = status;
   const method = await handOff(
     provider,
@@ -40,6 +40,7 @@ export async function bookWith(provider: RideProvider) {
     distance_km: trip.distanceKm,
     duration_min: trip.durationMin,
   });
+  return method;
 }
 
 /** ride_handoffs row (RLS: own rows). Fire and forget: a failed log never blocks booking. */

@@ -13,6 +13,8 @@ const LOCALE = 'en-IN';
 const ALTERNATE_LOCALES = ['hi-IN', 'mr-IN'];
 /** Silence after the last words before the request is sent. */
 const SILENCE_MS = 1500;
+/** No "start" from the recognizer within this: give up (the mic can be tapped again). */
+const START_TIMEOUT_MS = 6000;
 /** Words the recognizer should expect (Android 13+ biasing). */
 const PUNE_WORDS = [
   'Swargate',
@@ -50,6 +52,12 @@ const errorMessages: Partial<Record<ExpoSpeechRecognitionErrorCode, string>> = {
 const trace = (event: string, detail = '') => {
   if (__DEV__) console.info(`[voice] ${event}${detail ? ` ${detail}` : ''}`);
 };
+
+/**
+ * The hook that started the recognizer session. Speech events are global: without this,
+ * AI Mode on Home (mounted under close mode) would take close mode's words and errors.
+ */
+let sessionOwner: symbol | null = null;
 
 let installedPromise: Promise<Set<string> | null> | null = null;
 
@@ -133,13 +141,15 @@ interface VoiceInputOptions {
   /** The final transcript, after 1.5 s of silence or a second tap. */
   onDone: (text: string) => void;
   onError: (message: string) => void;
+  /** Mic level 0..1 while listening (close mode's waveform); off when not given. */
+  onVolume?: (level: number) => void;
 }
 
 /**
  * Tap-to-talk speech-to-text for AI Mode: `toggle()` starts listening, a
  * second `toggle()` stops and submits. Also submits after 1.5 s of silence.
  */
-export function useVoiceInput({ onTranscript, onDone, onError }: VoiceInputOptions) {
+export function useVoiceInput({ onTranscript, onDone, onError, onVolume }: VoiceInputOptions) {
   const [listening, setListening] = useState(false);
   /** Tapped, but the recognizer hasn't started yet (permission, locale check). */
   const [starting, setStarting] = useState(false);
@@ -147,11 +157,16 @@ export function useVoiceInput({ onTranscript, onDone, onError }: VoiceInputOptio
   const silenceTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   /** Set once this session's text was handed over (no double submit). */
   const finished = useRef(false);
+  /** This hook's id as the session owner (see `sessionOwner`). */
+  const [self] = useState(() => Symbol('voice'));
+  /** The recognizer answered this session's start. */
+  const started = useRef(false);
   // Latest callbacks without re-subscribing the native listeners.
-  const callbacks = useRef({ onTranscript, onDone, onError });
+  const callbacks = useRef({ onTranscript, onDone, onError, onVolume });
   useEffect(() => {
-    callbacks.current = { onTranscript, onDone, onError };
+    callbacks.current = { onTranscript, onDone, onError, onVolume };
   });
+  const wantsVolume = useRef(!!onVolume);
 
   const clearSilence = () => {
     if (silenceTimer.current) clearTimeout(silenceTimer.current);
@@ -168,17 +183,22 @@ export function useVoiceInput({ onTranscript, onDone, onError }: VoiceInputOptio
   }, []);
 
   useSpeechRecognitionEvent('start', () => {
+    if (sessionOwner !== self) return;
+    started.current = true;
     trace('start');
     setStarting(false);
     setListening(true);
   });
   useSpeechRecognitionEvent('end', () => {
+    if (sessionOwner !== self) return;
+    sessionOwner = null;
     trace('end', `words=${transcript.current.trim().split(/\s+/).filter(Boolean).length}`);
     setListening(false);
     // The recognizer ended on its own (e.g. final result): submit what we have.
     finish();
   });
   useSpeechRecognitionEvent('result', (e) => {
+    if (sessionOwner !== self) return;
     trace('result', `final=${e.isFinal} chars=${e.results[0]?.transcript.length ?? 0}`);
     const text = e.results[0]?.transcript ?? '';
     if (!text || finished.current) return;
@@ -187,7 +207,13 @@ export function useVoiceInput({ onTranscript, onDone, onError }: VoiceInputOptio
     clearSilence();
     silenceTimer.current = setTimeout(finish, SILENCE_MS);
   });
+  useSpeechRecognitionEvent('volumechange', (e) => {
+    if (sessionOwner !== self) return;
+    // -2 (silence) … 10 (loud).
+    callbacks.current.onVolume?.(Math.min(1, Math.max(0, (e.value + 2) / 12)));
+  });
   useSpeechRecognitionEvent('error', (e) => {
+    if (sessionOwner !== self) return;
     trace('error', `${e.error} (${e.code ?? '-'}) ${e.message}`);
     clearSilence();
     setStarting(false);
@@ -205,9 +231,13 @@ export function useVoiceInput({ onTranscript, onDone, onError }: VoiceInputOptio
   useEffect(
     () => () => {
       clearSilence();
-      ExpoSpeechRecognitionModule.abort();
+      // Only our own session: Home unmounting must not cut off close mode.
+      if (sessionOwner === self) {
+        sessionOwner = null;
+        ExpoSpeechRecognitionModule.abort();
+      }
     },
-    [],
+    [self],
   );
 
   const start = useCallback(async () => {
@@ -218,6 +248,7 @@ export function useVoiceInput({ onTranscript, onDone, onError }: VoiceInputOptio
     }
     transcript.current = '';
     finished.current = false;
+    sessionOwner = self;
     const extra = await recognitionOptions();
     trace(
       'options',
@@ -225,6 +256,14 @@ export function useVoiceInput({ onTranscript, onDone, onError }: VoiceInputOptio
         extra.androidIntentOptions?.EXTRA_LANGUAGE_SWITCH_ALLOWED_LANGUAGES?.join('/') ?? 'none'
       }`,
     );
+    // A recognizer that never answers mustn't leave the mic stuck on "starting".
+    started.current = false;
+    setTimeout(() => {
+      if (sessionOwner !== self || started.current) return;
+      sessionOwner = null;
+      ExpoSpeechRecognitionModule.abort();
+      setStarting(false);
+    }, START_TIMEOUT_MS);
     ExpoSpeechRecognitionModule.start({
       lang: LOCALE,
       interimResults: true,
@@ -236,8 +275,11 @@ export function useVoiceInput({ onTranscript, onDone, onError }: VoiceInputOptio
       // Silence is handled by our own timer: Google's recognizer ended the
       // session with "no match" as speech began when given a silence length.
       ...extra,
+      ...(wantsVolume.current
+        ? { volumeChangeEventOptions: { enabled: true, intervalMillis: 100 } }
+        : {}),
     });
-  }, []);
+  }, [self]);
 
   const toggle = useCallback(() => {
     if (listening) finish();

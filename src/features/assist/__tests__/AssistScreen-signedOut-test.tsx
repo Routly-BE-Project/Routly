@@ -129,7 +129,7 @@ describe('close mode, signed out', () => {
   });
 
   it('renders only the brand, the sign-in message and Open Routly', () => {
-    expect(texts(tree.toJSON())).toEqual(['Routly', SIGNED_OUT_TEXT, 'Open Routly']);
+    expect(texts(tree.toJSON())).toEqual(['R', 'Routly', SIGNED_OUT_TEXT, 'Open Routly']);
     expect(JSON.stringify(tree.toJSON())).not.toContain(SECRET);
   });
 

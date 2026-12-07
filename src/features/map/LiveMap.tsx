@@ -89,6 +89,10 @@ export function LiveMap({
   stations = [],
   onStationPress,
 }: LiveMapProps) {
+  const sortedStations = useMemo(
+    () => [...stations].sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0)),
+    [stations],
+  );
   const stationTracks = useTracksViewChanges(
     stations.map((st) => `${st.id}:${st.kinds[0]}:${st.verified}`).join(),
   );
@@ -305,7 +309,9 @@ export function LiveMap({
           </Marker>
         ))}
 
-      {stations.map((st) => {
+      {/* Sorted by id, never by distance: react-native-maps (Android, new architecture)
+          can't move a marker it has attached, so retained markers must keep their order. */}
+      {sortedStations.map((st) => {
         const kind = st.kinds[0] ?? 'petrol';
         return (
           <Marker

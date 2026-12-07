@@ -93,6 +93,8 @@ export interface StationLines {
   connectorTotal?: string;
   /** "CCS2 · 60 kW · 2 (1 free)" */
   connectors: string[];
+  /** EV station without connector data from Google. */
+  noConnectorInfo?: string;
 }
 
 export function stationLines(station: FuelStation): StationLines {
@@ -113,5 +115,9 @@ export function stationLines(station: FuelStation): StationLines {
         .filter(Boolean)
         .join(' · '),
     ),
+    noConnectorInfo:
+      station.kinds.includes('ev') && !station.evConnectors.length && !total
+        ? 'Charger types not listed by Google.'
+        : undefined,
   };
 }

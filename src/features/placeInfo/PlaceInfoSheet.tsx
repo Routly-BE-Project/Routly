@@ -271,6 +271,16 @@ function StationSection({ target }: { target: PlaceInfoTarget }) {
           </View>
         </View>
       )}
+      {lines.noConnectorInfo && (
+        <View style={styles.row}>
+          <RText variant="caption" style={styles.rowLabel}>
+            Chargers
+          </RText>
+          <RText variant="caption" style={styles.flex}>
+            {lines.noConnectorInfo}
+          </RText>
+        </View>
+      )}
       {(lines.connectors.length > 0 || lines.connectorTotal) && (
         <View style={styles.row}>
           <RText variant="caption" style={styles.rowLabel}>

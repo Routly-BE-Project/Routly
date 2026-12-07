@@ -45,5 +45,12 @@ describe('station lines in the About sheet', () => {
     expect(l.fuels).toBe('EV charging');
     expect(l.connectorTotal).toBe('3 connectors');
     expect(l.connectors).toEqual(['CCS2 · 60 kW · 2 (1 free)', 'Type 2 · 1']);
+    expect(l.noConnectorInfo).toBeUndefined();
+  });
+
+  it('EV without connector data says so', () => {
+    expect(stationLines({ ...base, kinds: ['ev'], verified: true }).noConnectorInfo).toMatch(
+      /not listed/,
+    );
   });
 });

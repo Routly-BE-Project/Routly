@@ -83,7 +83,7 @@ export function FuelChips({ top, right }: { top: number; right: number }) {
                   family={fonts.bold}
                   color={on ? colors.textOnPrimary : colors.textPrimary}
                 >
-                  {stationKindLabel[kind]}
+                  {kind === 'ev' ? 'EV' : stationKindLabel[kind]}
                 </RText>
               </Pressable>
             );

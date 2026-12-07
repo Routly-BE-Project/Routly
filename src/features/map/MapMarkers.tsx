@@ -61,6 +61,41 @@ export function StopPin({ n, name }: { n: number; name: string }) {
 }
 
 /**
+ * A fuel / EV station: a round badge in the station kind's colour with its short label
+ * ("P", "D", "CNG", "EV"); a dashed ring when the fuel type is unverified.
+ */
+export function StationPin({
+  color,
+  label,
+  verified,
+}: {
+  color: string;
+  label: string;
+  verified: boolean;
+}) {
+  return (
+    <View style={styles.stationBox} collapsable={false}>
+      <View
+        style={[
+          styles.stationBadge,
+          { backgroundColor: color },
+          !verified && styles.stationUnverified,
+        ]}
+      >
+        <RText
+          variant="small"
+          size={label.length > 2 ? 9 : 11}
+          family={fonts.extrabold}
+          color={colors.textOnPrimary}
+        >
+          {label}
+        </RText>
+      </View>
+    </View>
+  );
+}
+
+/**
  * Android snapshots custom markers to a bitmap sized from the root view, so
  * give label + pin markers a fixed box (content bottom-centred) or the lower
  * part gets clipped.
@@ -91,6 +126,17 @@ const styles = StyleSheet.create({
     marginBottom: 6,
     ...shadows.mapControl,
   },
+  stationBox: { width: 40, height: 40, alignItems: 'center', justifyContent: 'center' },
+  stationBadge: {
+    width: 32,
+    height: 32,
+    borderRadius: 16,
+    borderWidth: 2,
+    borderColor: colors.surface,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  stationUnverified: { borderStyle: 'dashed' },
   legBox: { width: SMALL_BOX, height: SMALL_BOX, alignItems: 'center', justifyContent: 'center' },
   legBadge: {
     width: 24,

@@ -3,10 +3,12 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { PixelRatio, Platform, StyleSheet } from 'react-native';
 import MapView, { Marker, PROVIDER_GOOGLE, Polyline, type LatLng } from 'react-native-maps';
 
-import { fallbackOrigin } from '@/services';
+import { fallbackOrigin, type FuelStation } from '@/services';
 import { colors, modeColors } from '@/theme/routly';
 
-import { DestinationPin, LegBadge, StartMarker, StopPin } from './MapMarkers';
+import { stationColors, stationShort } from '../fuel/FuelChips';
+
+import { DestinationPin, LegBadge, StartMarker, StationPin, StopPin } from './MapMarkers';
 import { mapStyle, tint } from './mapStyle';
 import { useMapStore, type MapContent } from './mapStore';
 
@@ -20,6 +22,9 @@ export interface LiveMapProps {
   traffic: boolean;
   /** Increment to recenter on the user. */
   recenterKey: number;
+  /** Fuel / EV stations (Home's Fuel chips); tap opens the station. */
+  stations?: FuelStation[];
+  onStationPress?: (station: FuelStation) => void;
 }
 
 /**
@@ -81,7 +86,12 @@ export function LiveMap({
   satellite,
   traffic,
   recenterKey,
+  stations = [],
+  onStationPress,
 }: LiveMapProps) {
+  const stationTracks = useTracksViewChanges(
+    stations.map((st) => `${st.id}:${st.kinds[0]}:${st.verified}`).join(),
+  );
   const mapRef = useRef<MapView>(null);
   const [ready, setReady] = useState(false);
   const origin = userLocation ?? fallbackOrigin.location;
@@ -294,6 +304,27 @@ export function LiveMap({
             <StopPin n={i + 1} name={stop.name} />
           </Marker>
         ))}
+
+      {stations.map((st) => {
+        const kind = st.kinds[0] ?? 'petrol';
+        return (
+          <Marker
+            key={`station-${st.id}`}
+            coordinate={st.location}
+            anchor={{ x: 0.5, y: 0.5 }}
+            tracksViewChanges={stationTracks}
+            zIndex={2}
+            onPress={() => onStationPress?.(st)}
+            accessibilityLabel={`${st.name}, fuel station`}
+          >
+            <StationPin
+              color={stationColors[kind]}
+              label={stationShort[kind]}
+              verified={st.verified}
+            />
+          </Marker>
+        );
+      })}
 
       {content?.destination && selection !== 'none' && (
         <Marker

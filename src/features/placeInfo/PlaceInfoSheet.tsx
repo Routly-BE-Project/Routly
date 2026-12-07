@@ -20,8 +20,17 @@ import { RText } from '@/components/routly/RText';
 import { placeInfoService, type PlaceInfo, type PlacePhotoRef } from '@/services';
 import { colors, fonts, radius } from '@/theme/routly';
 
+import { goToRoutes } from '../routes/openRoutes';
+import { useTripStore } from '../trip/tripStore';
+
 import { usePlaceInfoStore, type PlaceInfoTarget } from './placeInfoStore';
-import { googleSearchUrl, mapsFallbackUrl, placeInfoRows, type InfoRow } from './placeInfoView';
+import {
+  googleSearchUrl,
+  mapsFallbackUrl,
+  placeInfoRows,
+  stationLines,
+  type InfoRow,
+} from './placeInfoView';
 
 type LoadState =
   { key: string; status: 'ready'; info: PlaceInfo } | { key: string; status: 'error' | 'offline' };
@@ -141,6 +150,7 @@ function PlaceInfoPanel({
       </View>
 
       <ScrollView contentContainerStyle={styles.body} showsVerticalScrollIndicator={false}>
+        {target.station && <StationSection target={target} />}
         {state === null && <Skeleton />}
         {state && state.status !== 'ready' && (
           <View style={styles.problem}>
@@ -172,11 +182,31 @@ function PlaceInfoPanel({
         )}
 
         <View style={styles.actions}>
-          <PrimaryButton
-            label="Open in Google Maps"
-            height={48}
-            onPress={() => void openInMaps(target, info)}
-          />
+          {target.station && target.location ? (
+            <>
+              <PrimaryButton
+                label="Navigate here"
+                height={48}
+                onPress={() => navigateTo(target, name, onClose)}
+              />
+              <PressableBox
+                onPress={() => void openInMaps(target, info)}
+                accessibilityRole="button"
+                style={styles.secondary}
+                pressedStyle={styles.pressed}
+              >
+                <RText variant="button" color={colors.primary}>
+                  Open in Google Maps
+                </RText>
+              </PressableBox>
+            </>
+          ) : (
+            <PrimaryButton
+              label="Open in Google Maps"
+              height={48}
+              onPress={() => void openInMaps(target, info)}
+            />
+          )}
           <PressableBox
             onPress={() => open(googleSearchUrl(name, address))}
             accessibilityRole="button"
@@ -198,6 +228,64 @@ function PlaceInfoPanel({
           Google Maps
         </RText>
       </ScrollView>
+    </View>
+  );
+}
+
+/** "Navigate here" (station markers): plan to it with the normal Routes flow. */
+function navigateTo(target: PlaceInfoTarget, name: string, onClose: () => void) {
+  if (!target.location) return;
+  onClose();
+  useTripStore.getState().pickTo({ id: target.placeId, name, location: target.location });
+  goToRoutes();
+}
+
+/** Fuel types (verified or not), prices and EV connectors of a station marker. */
+function StationSection({ target }: { target: PlaceInfoTarget }) {
+  if (!target.station) return null;
+  const lines = stationLines(target.station);
+  return (
+    <View style={styles.station}>
+      <View style={styles.row}>
+        <RText variant="caption" style={styles.rowLabel}>
+          {target.station.kinds.includes('ev') && target.station.kinds.length === 1
+            ? 'Type'
+            : 'Fuel'}
+        </RText>
+        <View style={styles.flex}>
+          <RText variant="body">{lines.fuels}</RText>
+          {lines.unverifiedNote && <RText variant="caption">{lines.unverifiedNote}</RText>}
+        </View>
+      </View>
+      {lines.prices.length > 0 && (
+        <View style={styles.row}>
+          <RText variant="caption" style={styles.rowLabel}>
+            Prices
+          </RText>
+          <View style={styles.flex}>
+            {lines.prices.map((p) => (
+              <RText key={p} variant="body">
+                {p}
+              </RText>
+            ))}
+          </View>
+        </View>
+      )}
+      {(lines.connectors.length > 0 || lines.connectorTotal) && (
+        <View style={styles.row}>
+          <RText variant="caption" style={styles.rowLabel}>
+            Chargers
+          </RText>
+          <View style={styles.flex}>
+            {lines.connectorTotal && <RText variant="body">{lines.connectorTotal}</RText>}
+            {lines.connectors.map((c, i) => (
+              <RText key={`${c}-${i}`} variant="caption">
+                {c}
+              </RText>
+            ))}
+          </View>
+        </View>
+      )}
     </View>
   );
 }
@@ -354,6 +442,12 @@ const styles = StyleSheet.create({
   row: { flexDirection: 'row', gap: 12, alignItems: 'flex-start' },
   rowLabel: { width: 64, paddingTop: 2 },
   hours: { gap: 4 },
+  station: {
+    gap: 10,
+    paddingBottom: 12,
+    borderBottomWidth: 1,
+    borderBottomColor: colors.divider,
+  },
   photos: { flexDirection: 'row', gap: 10 },
   photo: { flex: 1, gap: 4 },
   photoImage: { width: '100%', aspectRatio: 4 / 3, borderRadius: radius.card },

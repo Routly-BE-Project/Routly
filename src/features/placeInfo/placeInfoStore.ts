@@ -2,6 +2,7 @@ import { Keyboard } from 'react-native';
 import { create } from 'zustand';
 
 import { hasGoogleMapsKey } from '@/services/config';
+import type { FuelStation } from '@/services/fuelStations';
 import type { LatLng } from '@/services/types';
 
 /** The place the "About this place" sheet is for (only the id is needed; the rest helps). */
@@ -12,6 +13,8 @@ export interface PlaceInfoTarget {
   address?: string;
   /** For the geo: fallback when Google's Maps link is missing. */
   location?: LatLng;
+  /** Opened from a fuel / EV station marker: fuel types, connectors and "Navigate here". */
+  station?: FuelStation;
 }
 
 interface PlaceInfoState {

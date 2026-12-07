@@ -1,3 +1,4 @@
+import { stationKindLabel, type FuelStation } from '@/services/fuelStations';
 import type { LatLng, PlaceInfo } from '@/services/types';
 
 /** One line of the sheet. Only rows whose data Google returned exist (no "N/A"). */
@@ -78,4 +79,39 @@ export function mapsFallbackUrl(
   }
   const query = location ? `${location.latitude},${location.longitude}` : label;
   return `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(query)}`;
+}
+
+/** The station part of the sheet (opened from a fuel / EV marker). */
+export interface StationLines {
+  /** "Petrol, CNG" */
+  fuels: string;
+  /** Shown when the fuel types come from a text search, not Google's fuel data. */
+  unverifiedNote?: string;
+  /** "Petrol ₹106.31" */
+  prices: string[];
+  /** "2 connectors" */
+  connectorTotal?: string;
+  /** "CCS2 · 60 kW · 2 (1 free)" */
+  connectors: string[];
+}
+
+export function stationLines(station: FuelStation): StationLines {
+  const total = station.evConnectorCount;
+  return {
+    fuels: station.kinds.map((k) => stationKindLabel[k]).join(', '),
+    unverifiedNote: station.verified
+      ? undefined
+      : 'Unverified: found by a map search, not confirmed by Google’s fuel data.',
+    prices: station.prices.map((p) => `${stationKindLabel[p.kind]} ${p.text}`),
+    connectorTotal: total ? `${total} connector${total === 1 ? '' : 's'}` : undefined,
+    connectors: station.evConnectors.map((c) =>
+      [
+        c.type,
+        c.maxKw ? `${c.maxKw} kW` : null,
+        `${c.count}${c.available !== undefined ? ` (${c.available} free)` : ''}`,
+      ]
+        .filter(Boolean)
+        .join(' · '),
+    ),
+  };
 }

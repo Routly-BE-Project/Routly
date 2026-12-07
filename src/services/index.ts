@@ -4,6 +4,10 @@ import { createBusEtaService, type BusEtaService } from './busEta';
 import { hasGoogleMapsKey } from './config';
 import { fetchBusTrafficRatio } from './google/googleBusTraffic';
 import { createGoogleDirectionsService } from './google/googleDirectionsService';
+import {
+  createGoogleFuelStationService,
+  type FuelStationService,
+} from './google/googleFuelStationService';
 import { createGooglePlaceInfoService } from './google/googlePlaceInfoService';
 import { createGooglePlacesService } from './google/googlePlacesService';
 import { createGoogleRoutingService } from './google/googleRoutingService';
@@ -41,6 +45,7 @@ import type {
 export * from './types';
 export * from './busEta';
 export * from './vehicles';
+export * from './fuelStations';
 export { rankRoutes } from './ranking';
 export { transitDataCredits } from './transit/network';
 /** Origin used until the user's location is known (TODO(api): city centre from the backend). */
@@ -89,6 +94,10 @@ export const placesService: PlacesService = hasGoogleMapsKey
 export const placeInfoService: PlaceInfoService = hasGoogleMapsKey
   ? createGooglePlaceInfoService()
   : createMockPlaceInfoService();
+/** Fuel / EV stations on the Home map (Fuel chips): Places Nearby + Text Search, session cache. */
+export const fuelStationService: FuelStationService = hasGoogleMapsKey
+  ? createGoogleFuelStationService()
+  : { search: async () => [] };
 export const directionsService: DirectionsService = hasGoogleMapsKey
   ? createGoogleDirectionsService(safetyService)
   : createMockDirectionsService();

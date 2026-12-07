@@ -28,7 +28,11 @@ import {
   showToast,
   useShellStore,
 } from './shellStore';
+import { FuelChips } from '../fuel/FuelChips';
+import { useFuelStore } from '../fuel/fuelStore';
+import { useFuelSearch } from '../fuel/useFuelSearch';
 import { PlaceInfoSheet } from '../placeInfo/PlaceInfoSheet';
+import { openPlaceInfo } from '../placeInfo/placeInfoStore';
 
 import { tabFromPath, tabInfo, type TabName } from './tabs';
 import { Toast } from './Toast';
@@ -122,6 +126,12 @@ export function MapShell({ children }: { children: ReactNode }) {
   const traffic = useRoutlyPrefs((s) => s.prefs?.showTraffic ?? true);
   const [recenterKey, setRecenterKey] = useState(0);
 
+  // Fuel / EV stations: Home only.
+  const onHome = tab === 'home';
+  useFuelSearch(onHome);
+  const fuelOn = useFuelStore((s) => s.enabled);
+  const stations = useFuelStore((s) => s.stations);
+
   const selectTab = useCallback(
     (next: TabName) => {
       if (next !== tab) router.navigate(tabInfo[next].href);
@@ -148,6 +158,16 @@ export function MapShell({ children }: { children: ReactNode }) {
         satellite={satellite}
         traffic={traffic}
         recenterKey={recenterKey}
+        stations={onHome && fuelOn ? stations : undefined}
+        onStationPress={(st) =>
+          openPlaceInfo({
+            placeId: st.id,
+            name: st.name,
+            address: st.address,
+            location: st.location,
+            station: st,
+          })
+        }
       />
       <MapOverlays
         top={topBarBottom}
@@ -162,6 +182,8 @@ export function MapShell({ children }: { children: ReactNode }) {
         traffic={traffic}
         legend={legend}
       />
+      {/* Below the live pill, left of the map controls. */}
+      {onHome && <FuelChips top={topBarBottom + 56} right={64} />}
 
       {measured && (
         <BottomSheet

@@ -2,6 +2,7 @@ import { Linking, Platform } from 'react-native';
 
 import { env } from '@/lib/env';
 
+import { APP_LAUNCH } from './rideCompare';
 import type { LatLng } from './types';
 
 export type BookingProvider = 'uber' | 'ola' | 'rapido' | 'puneMetro' | 'pmpml';
@@ -34,8 +35,10 @@ function query(params: Record<string, string | number | undefined>) {
  *   installed, otherwise m.uber.com in the browser.
  * - Ola web deep link (developers.olacabs.com/docs/deep-linking): India-only,
  *   hands off to the app; needs an XAPP token as `utm_source`.
- * - Rapido, Pune Metro, PMPML publish no deep-link spec, so their store page or
- *   website opens instead (the store shows "Open" when the app is installed).
+ * - Ola without a token, and Rapido: the app's own launch link (checked on device: Ola
+ *   lands on "Enter destination"; it ignores trip parameters without a token), so the
+ *   caller copies the destination; the store page when the app isn't installed.
+ * - Pune Metro, PMPML publish no deep-link spec, so their store page or website opens.
  */
 function urlsFor(provider: BookingProvider, trip: BookingTrip): string[] {
   const { pickup, drop } = trip;
@@ -66,12 +69,14 @@ function urlsFor(provider: BookingProvider, trip: BookingTrip): string[] {
               })}`,
             ]
           : []),
+        APP_LAUNCH.ola!,
         Platform.OS === 'android'
           ? playStore('com.olacabs.customer')
           : 'https://apps.apple.com/in/app/ola-book-cab-auto-bike-taxi/id539179365',
       ];
     case 'rapido':
       return [
+        APP_LAUNCH.rapido!,
         Platform.OS === 'android' ? playStore('com.rapido.passenger') : 'https://www.rapido.bike',
       ];
     case 'puneMetro':
@@ -87,6 +92,11 @@ function urlsFor(provider: BookingProvider, trip: BookingTrip): string[] {
         'https://www.pmpml.org',
       ];
   }
+}
+
+/** The provider's app opens without the trip: the caller should copy the destination. */
+export function needsCopiedDestination(provider: BookingProvider) {
+  return provider === 'rapido' || (provider === 'ola' && !env.olaXappToken);
 }
 
 /**

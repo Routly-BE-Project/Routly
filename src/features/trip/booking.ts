@@ -1,5 +1,13 @@
 import { choose } from '@/lib/confirm';
-import { openBooking, type BookingProvider, type BookingTrip } from '@/services/bookings';
+import {
+  bookingProviderNames,
+  needsCopiedDestination,
+  openBooking,
+  type BookingProvider,
+  type BookingTrip,
+} from '@/services/bookings';
+
+import { platformDeps } from '../rides/handoffCore';
 
 import { showToast } from '../shell/shellStore';
 
@@ -43,5 +51,12 @@ export async function book(kind: BookingKind, trip: BookingTrip = {}) {
           options.map((o) => ({ ...o, hint: `Opens the ${o.label} app` })),
           CHOOSE_NOTE,
         );
-  if (provider && !(await openBooking(provider, trip))) showToast('Couldn’t open the partner app');
+  if (!provider) return;
+  // Ola / Rapido open on their own "where to?": the destination is ready to paste there.
+  const name = trip.drop?.name;
+  if (name && needsCopiedDestination(provider)) {
+    platformDeps.copy(name);
+    showToast(`Destination copied — paste in ${bookingProviderNames[provider]}`);
+  }
+  if (!(await openBooking(provider, trip))) showToast('Couldn’t open the partner app');
 }

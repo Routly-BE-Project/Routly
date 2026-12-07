@@ -50,10 +50,27 @@ export function HomeScreen() {
       setClarify(null);
     }
   }
+  const submitAi = async (text: string) => {
+    setClarify(null);
+    setAiBusy(true);
+    try {
+      setClarify(await runAiQuery(text));
+    } finally {
+      setAiBusy(false);
+    }
+  };
+
+  // Run it straight away: AI Mode has no send button, so a prefilled request looked stuck.
+  const submitPrefill = useRef<(text: string) => void>(() => {});
+  useEffect(() => {
+    submitPrefill.current = (text) => void submitAi(text);
+  });
+
   useEffect(() => {
     if (!aiPrefill) return;
     setSheetIndex(SHEET_FULL);
     router.setParams({ ai: undefined });
+    submitPrefill.current(aiPrefill);
   }, [aiPrefill, setSheetIndex]);
 
   // Close mode's ride booking ("book an auto to …"), after unlocking: compare here.
@@ -86,16 +103,6 @@ export function HomeScreen() {
     'home',
     useMemo(() => CLEAN_MAP, []),
   );
-
-  const submitAi = async (text: string) => {
-    setClarify(null);
-    setAiBusy(true);
-    try {
-      setClarify(await runAiQuery(text));
-    } finally {
-      setAiBusy(false);
-    }
-  };
 
   const voice = useVoiceInput({
     onTranscript: setAiText,

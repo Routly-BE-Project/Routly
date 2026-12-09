@@ -74,7 +74,7 @@ Most Stitch classes carry over unchanged (`bg-surface-container-low`, `font-labe
 | Dynamic class names | Tailwind only compiles literal strings. Map variants to full class strings, never `` `text-${x}` ``.                                                                                                                                                 |
 | Shadows             | Use `elevation.*` from tokens via `style={{ boxShadow }}`.                                                                                                                                                                                           |
 
-## Folder conventions
+## Folder conventions :-
 
 ```
 app/                 Expo Router routes. Keep them thin: compose feature components only, no logic.
